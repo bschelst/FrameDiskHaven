@@ -1,0 +1,41 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
+# A tag like v0.1.0 builds everything and puts it on the releases page.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag must be the version in Cargo.toml
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          [ "$GITHUB_REF_NAME" = "v$version" ]
+      - name: Tools
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          scripts/get_tools.sh
+      - name: Tests
+        run: cargo test --locked -- --test-threads=2
+      - name: Build
+        run: scripts/build.sh all
+      - name: The app tests itself
+        run: scripts/selftest.sh
+      - name: AppImages
+        run: scripts/appimage.sh
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "FrameDiskHaven ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md \
+            dist/*.AppImage dist/*.AppImage.sha256 dist/*.tar.gz dist/*.tar.gz.sha256

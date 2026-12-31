@@ -3,11 +3,11 @@
 
 Fly through your disk in VR. Every folder is a floating disc, every file is a tower on it. The higher the tower, the bigger the file. Made for the Steam Frame, and it also works on a normal screen with mouse and keyboard.
 
+This is a small app I created just to remind me of the 3D file system browser in Jurassic Park, now on this great Steam Frame device :) The one in the film was a real program, FSN (File System Navigator) from Silicon Graphics.
+
 ![Folders as discs with files as towers, above a sea at night](docs/photos/overview.jpg)
 
 It never changes, moves or deletes your files, and it makes no network connections.
-It's only a small app/project to remind me of the Jurassic Parc 3d file system browser, on this great Steam Frame device :)
-
 
 ## What it shows
 
@@ -21,7 +21,7 @@ Linux does not store who made a file. It stores who owns it, so that is what you
 
 ![The card with all details of a photo](docs/photos/file-card.jpg)
 
-Around you is a sea at night with moving clouds, a pirate ship and a few fish. The setting "Moving background" stops the movement and hides the fish.
+Around you is a sea at night with moving clouds, a pirate ship and a few fish. Very now and then lightning strikes the ship, with thunder. If bright flashes bother you, turn off the setting "Lightning". The setting "Moving background" stops all of it: the movement, the fish and the lightning.
 
 ![The pirate ship under the moon](docs/photos/ship.jpg)
 
@@ -40,9 +40,9 @@ Around you is a sea at night with moving clouds, a pirate ship and a few fish. T
 ![A hand opens a block and the photo comes out](docs/photos/open-by-hand.jpg)
 
 - Put your hand on a block. It lights up and you feel a short buzz.
-- Take it with the grip or the trigger. The lid opens, and goes further when you move your hand up.
-- Let go and the card with the details comes up.
-- Take the open block again to close it.
+- Push your finger on it. The lid opens and the card with the details comes up.
+- Or take it with the grip or the trigger, then the lid goes with your hand. Let go to get the card.
+- Push the open lid down or to you with your fingers to close it, no button needed. Taking the block again works too.
 - Is the block too small to touch? Take the world with both grips and pull it bigger first.
 
 You can also point at a block from far away and pull the right trigger.
@@ -52,17 +52,19 @@ You can also point at a block from far away and pull the right trigger.
 In the headset:
 
 - Right trigger: choose, enter a folder, press a button
-- Hand on a block, then grip or trigger: open it
+- Finger on a block and push: open it. Grip or trigger works too
+- Point at the card with the details and hold the right grip: move it. It stays there until you reset the view
 - One grip in the air: pull the world. Both grips: scale and turn it
 - Left stick: move. Right stick: turn in steps, up and down, or scroll a panel you point at
 - A: parent folder. B, menu or view: big wall on or off. Down on the left D-pad: reset the view
 - On controllers without a D-pad, X resets the view
 - The small panel sits on your left hand
-- In Settings on the big wall: vibration of the controllers, skin of the hands, darker edges while moving, sound, and the moving background
+- In Settings on the big wall: vibration of the controllers, skin of the hands, darker edges while moving, sound, the moving background and the lightning
 
 On a screen:
 
 - Click to choose, hold the right mouse button to look around, wheel to scale or scroll
+- Drag the card with the details at its upper edge to move it
 - W A S D and Q E to move, Shift to go faster
 - Backspace: parent folder. B: back. Tab: big wall on or off. R: reset the view. Escape: quit
 
@@ -118,7 +120,7 @@ cargo test -j 2           # tests of the Rust part
 
 `scripts/make_art.py` draws the pictures in `assets` and the icon of the app again. It needs `fonttools` for Python and `rsvg-convert`.
 
-`scripts/make_sea.py` and `scripts/make_icons.py` do the same for the waves and for the pictures in the blocks.
+`scripts/make_sea.py`, `scripts/make_icons.py` and `scripts/make_thunder.py` do the same for the waves, the pictures in the blocks and the thunder.
 
 `framediskhaven-cli FOLDER` prints the same rankings in a terminal.
 

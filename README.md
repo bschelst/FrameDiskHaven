@@ -32,7 +32,9 @@ On a screen:
 
 ## Install on the Steam Frame
 
-This follows the developer guide of Valve and is not tested on a real headset yet.
+The app starts on a Steam Frame with SteamOS 0.5.12 and runs at 72 frames per second there. That was a test of a few seconds, nobody has tried the controls in the headset yet.
+
+There is no download yet, so build the package first, see below.
 
 1. On the headset, turn on Developer Mode in Settings > System.
 2. On your PC, start the SteamOS Devkit Client and pair it with the headset.
@@ -40,6 +42,14 @@ This follows the developer guide of Valve and is not tested on a real headset ye
 4. Choose Title Upload with that folder as Local Folder, `FrameDiskHaven` as Start Command, and `Steam Linux Runtime 3.0 ARM64 (Sniper)` as Runtime.
 
 If the app does not start and the log says something about `GLIBC_2.34`, the runtime is too old for the Godot engine. Pick a newer Steam Linux Runtime for ARM64 in the list, or none.
+
+Over SSH it works too. Unpack the file in your home folder on the headset and run:
+
+```sh
+steamos-add-to-steam ~/FrameDiskHaven-0.1.0-linux-arm64/FrameDiskHaven
+```
+
+Then open the properties of the shortcut in Steam and turn on the VR option. The icon and the covers for the library are in the folder [`assets`](assets) of this repository, not in the package. You can pick them as custom artwork: `library-capsule.png` (cover), `library-header.png` (wide cover), `library-hero.png` (background), `logo.png` and `icon-256.png`.
 
 For a PC, unpack the `x86_64` file and start `./FrameDiskHaven`. Add `-- --desktop` to skip VR, or `-- --path=/some/folder` to scan another folder.
 
@@ -53,13 +63,23 @@ For a PC, unpack the `x86_64` file and start `./FrameDiskHaven`. Add `-- --deskt
 
 ## Build it
 
-You need Rust, Python 3, Godot 4.8 with export templates in `.tools/godot`, and `cargo-zigbuild` with `ziglang` in `.tools`. Then:
+You need Rust and Python 3. The other tools go in the folder `.tools`:
+
+```sh
+rustup target add aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu
+python3 -m venv .tools/venv && .tools/venv/bin/pip install ziglang
+cargo install cargo-zigbuild --root .tools
+```
+
+Put Godot 4.8 at `.tools/godot/Godot_v4.8-stable_linux.x86_64` and install its export templates. Then:
 
 ```sh
 scripts/build.sh          # both versions, result in dist/
 scripts/selftest.sh       # the app tests itself without a screen
 cargo test -j 2           # tests of the Rust part
 ```
+
+`scripts/make_art.py` draws the pictures in `assets` and the icon of the app again. It needs `fonttools` for Python and `rsvg-convert`.
 
 `framediskhaven-cli FOLDER` prints the same rankings in a terminal.
 

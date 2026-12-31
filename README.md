@@ -3,6 +3,8 @@
 Fly through your disk in VR. Every folder is a floating disc, every file is a tower on it. The higher the tower, the bigger the file. Made for the Steam Frame, and it also works on a normal screen with mouse and keyboard.
 
 It never changes, moves or deletes your files, and it makes no network connections.
+It's only a small app/project to remind me of the Jurassic Parc 3d file system browser, on this great Steam Frame device :)
+
 
 ## What it shows
 

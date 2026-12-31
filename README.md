@@ -62,3 +62,7 @@ cargo test -j 2           # tests of the Rust part
 ```
 
 `framediskhaven-cli FOLDER` prints the same rankings in a terminal.
+
+## License
+
+MIT, see `LICENSE`. The fonts, the Godot engine and the OpenXR vendors plugin have their own licenses. The font and plugin texts are next to those files, and a packed app has them all in `licenses/`.

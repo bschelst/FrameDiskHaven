@@ -36,7 +36,7 @@ pack() {
     exit 1
   fi
   install "target/$target/release/framediskhaven-cli" "$out/"
-  cp README.md "$out/"
+  cp README.md LICENSE "$out/"
   mkdir -p "$out/licenses"
   cp godot/fonts/OFL.txt "$out/licenses/font-Saira-OFL.txt"
   cp godot/fonts/OFL-IBMPlexMono.txt "$out/licenses/"

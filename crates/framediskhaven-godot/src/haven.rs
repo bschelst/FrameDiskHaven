@@ -1,0 +1,547 @@
+//! The one class that Godot sees. Godot only gets ids and packed arrays. An id that is not known
+//! gives an empty answer.
+
+#![deny(unsafe_code)]
+// a signal has one argument for each value, Godot has no nicer way
+#![allow(clippy::too_many_arguments)]
+
+use std::collections::HashMap;
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use framediskhaven_core::details::Details;
+use framediskhaven_core::launch;
+use framediskhaven_core::model::{flag, Kind, ROOT};
+use framediskhaven_core::preview::{Page, Preview};
+use framediskhaven_core::scan::Options;
+use framediskhaven_core::text::{date, display_name, human_size};
+use framediskhaven_core::watch::FolderWatcher;
+use framediskhaven_core::{FileClass, NodeId, Tree};
+use framediskhaven_layout::{pick, ring, towers, LayoutParams, Tower};
+use godot::classes::image::Format;
+use godot::classes::{INode, Image, Node};
+use godot::prelude::*;
+
+use crate::jobs::{now, Jobs, Ranking, Reply, Request};
+
+const MAX_TOWERS: i64 = 4000;
+const MAX_CHILDREN: i64 = 200;
+const FLOATS: usize = 16;
+const REFRESH_MIN: Duration = Duration::from_secs(3);
+const REFRESH_MAX: Duration = Duration::from_secs(15);
+
+struct Folder {
+    ids: Vec<NodeId>,
+    towers: Vec<Tower>,
+}
+
+#[derive(GodotClass)]
+#[class(base = Node)]
+struct FrameDiskHaven {
+    base: Base<Node>,
+    jobs: Jobs,
+    tree: Option<Arc<Tree>>,
+    generation: u64,
+    options: Options,
+    folders: HashMap<NodeId, Folder>,
+    watcher: Option<FolderWatcher>,
+    refreshing: bool,
+    next_refresh: Instant,
+    refresh_gap: Duration,
+    cancel_search: Arc<AtomicBool>,
+    params: LayoutParams,
+}
+
+fn to_id(id: i64) -> NodeId {
+    NodeId::try_from(id).unwrap_or(NodeId::MAX)
+}
+
+fn to_ids(ids: &[NodeId]) -> PackedInt64Array {
+    ids.iter().map(|id| i64::from(*id)).collect()
+}
+
+fn to_image(width: u32, height: u32, rgba: Vec<u8>) -> Option<Gd<Image>> {
+    let data = PackedByteArray::from(rgba);
+    Image::create_from_data(width as i32, height as i32, false, Format::RGBA8, &data)
+}
+
+fn signed(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn start_with(
+    action: impl FnOnce(&std::path::Path) -> Result<(), framediskhaven_core::CoreError>,
+    raw: &PackedByteArray,
+) -> GString {
+    let path = PathBuf::from(std::ffi::OsStr::from_bytes(raw.as_slice()));
+    action(&path).map_or_else(|e| GString::from(&e.to_string()), |()| GString::new())
+}
+
+#[godot_api]
+impl INode for FrameDiskHaven {
+    fn init(base: Base<Node>) -> Self {
+        let watcher = FolderWatcher::new().inspect_err(|e| godot_warn!("no live updates: {e}")).ok();
+        Self {
+            base,
+            jobs: Jobs::new(),
+            tree: None,
+            generation: 0,
+            options: Options::default(),
+            folders: HashMap::new(),
+            watcher,
+            refreshing: false,
+            next_refresh: Instant::now(),
+            refresh_gap: REFRESH_MIN,
+            cancel_search: Arc::new(AtomicBool::new(false)),
+            params: LayoutParams::default(),
+        }
+    }
+}
+
+#[godot_api]
+impl FrameDiskHaven {
+    #[signal]
+    fn scan_progress(folders: i64, files: i64, bytes: i64, current: GString);
+    /// All ids are different after this one, so look everything up again by path.
+    #[signal]
+    fn tree_changed(finished: bool, live: bool);
+    #[signal]
+    fn scan_stopped(problem: GString);
+    #[signal]
+    fn ranking_ready(kind: i64, ids: PackedInt64Array);
+    #[signal]
+    fn classes_ready(sizes: PackedInt64Array, files: PackedInt64Array);
+    #[signal]
+    fn search_ready(ids: PackedInt64Array);
+    #[signal]
+    fn preview_ready(id: i64, text: GString, picture: Option<Gd<Image>>, problem: GString);
+    /// Labels and values belong together by position.
+    #[signal]
+    fn details_ready(
+        id: i64,
+        labels: PackedStringArray,
+        values: PackedStringArray,
+        can_view: bool,
+        can_run: bool,
+        open_asks: bool,
+    );
+    /// One page in the viewer. `next` is -1 on the last page.
+    #[signal]
+    fn view_ready(
+        text: GString,
+        picture: Option<Gd<Image>>,
+        hex: bool,
+        start: i64,
+        next: i64,
+        total: i64,
+        problem: GString,
+    );
+
+    #[func]
+    fn start_scan(
+        &mut self,
+        path: GString,
+        cross_mounts: bool,
+        threads: i64,
+        node_limit: i64,
+        use_index: bool,
+    ) -> bool {
+        let path = PathBuf::from(path.to_string());
+        if !path.is_absolute() {
+            return false;
+        }
+        let options = Options {
+            cross_mounts,
+            threads: usize::try_from(threads).unwrap_or(1),
+            node_limit: usize::try_from(node_limit).unwrap_or(0).clamp(1000, 20_000_000),
+        };
+        let started = self.jobs.start_scan(path, options, use_index);
+        if started {
+            self.options = options;
+        }
+        started
+    }
+
+    #[func]
+    fn cancel_scan(&self) {
+        self.jobs.cancel_scan();
+    }
+
+    #[func]
+    fn is_scanning(&self) -> bool {
+        self.jobs.is_scanning()
+    }
+
+    /// Hands out what the threads finished. Call this a few times per second.
+    #[func]
+    fn poll(&mut self) {
+        // not more than a few, the rest can wait for the next call
+        for _ in 0..8 {
+            let Some(reply) = self.jobs.next_reply() else { break };
+            self.hand_out(reply);
+        }
+        // the thread can live a moment longer than its answer, and changes that we take out now would be lost
+        let busy = self.refreshing || self.jobs.is_refreshing() || self.jobs.is_scanning();
+        let hold = busy || Instant::now() < self.next_refresh;
+        let changed = self.watcher.as_mut().and_then(|w| w.poll(hold));
+        if let (Some(changes), Some(tree)) = (changed, self.tree.clone()) {
+            self.refreshing = self.jobs.refresh(tree, self.generation, changes, self.options);
+            // a log or a download changes all the time: look less and less often
+            let calm = self.next_refresh.elapsed() > REFRESH_MAX;
+            self.refresh_gap = if calm { REFRESH_MIN } else { (self.refresh_gap * 2).min(REFRESH_MAX) };
+            self.next_refresh = Instant::now() + self.refresh_gap;
+        }
+    }
+
+    fn hand_out(&mut self, reply: Reply) {
+        let current = self.generation;
+        match reply {
+            Reply::Progress(p) => {
+                let path = GString::from(&display_name(p.current.as_os_str().as_bytes()));
+                self.signals().scan_progress().emit(signed(p.folders), signed(p.files), signed(p.bytes), &path);
+            }
+            Reply::Tree { tree, finished } => self.use_tree(tree, finished, false),
+            Reply::ScanFailed(problem) => self.signals().scan_stopped().emit(&GString::from(&problem)),
+            Reply::ScanCancelled => self.signals().scan_stopped().emit(&GString::new()),
+            Reply::Refreshed { generation, tree } => {
+                self.refreshing = false;
+                if let (true, Some(tree)) = (generation == current, tree) {
+                    self.use_tree(tree, true, true);
+                }
+            }
+            Reply::Rank { generation, kind, ids } if generation == current => {
+                self.signals().ranking_ready().emit(kind as i64, &to_ids(&ids));
+            }
+            Reply::Classes { generation, totals } if generation == current => {
+                let sizes: PackedInt64Array = totals.iter().map(|t| signed(t.size)).collect();
+                let files: PackedInt64Array = totals.iter().map(|t| signed(t.files)).collect();
+                self.signals().classes_ready().emit(&sizes, &files);
+            }
+            Reply::Search { generation, ids } if generation == current => {
+                self.signals().search_ready().emit(&to_ids(&ids));
+            }
+            Reply::Preview { generation, id, result } if generation == current => self.hand_out_preview(id, result),
+            Reply::Details { generation, id, result } if generation == current => self.hand_out_details(id, result),
+            Reply::View(result) => self.hand_out_view(result),
+            // made for an older tree, the ids mean something else now
+            Reply::Rank { .. }
+            | Reply::Classes { .. }
+            | Reply::Search { .. }
+            | Reply::Preview { .. }
+            | Reply::Details { .. } => {}
+        }
+    }
+
+    fn hand_out_details(&mut self, id: NodeId, result: Result<Details, String>) {
+        let found = result.unwrap_or_else(|problem| Details {
+            rows: vec![framediskhaven_core::details::Detail { label: "Problem", value: problem }],
+            ..Details::default()
+        });
+        let labels: PackedStringArray = found.rows.iter().map(|r| GString::from(r.label)).collect();
+        let values: PackedStringArray = found.rows.iter().map(|r| GString::from(&r.value)).collect();
+        self.signals().details_ready().emit(
+            i64::from(id),
+            &labels,
+            &values,
+            found.can_view,
+            found.can_run,
+            found.open_asks,
+        );
+    }
+
+    fn hand_out_view(&mut self, result: Result<Page, String>) {
+        let none = GString::new();
+        match result {
+            Err(e) => self.signals().view_ready().emit(&none, None::<&Gd<Image>>, false, 0, -1, 0, &GString::from(&e)),
+            Ok(page) => {
+                let next = page.next.map_or(-1, signed);
+                let (start, total) = (signed(page.start), signed(page.total));
+                let (text, picture) = match page.content {
+                    Preview::Text(t) => (GString::from(&t), None),
+                    Preview::Image { width, height, rgba } => (GString::new(), to_image(width, height, rgba)),
+                };
+                self.signals().view_ready().emit(&text, picture.as_ref(), page.hex, start, next, total, &none);
+            }
+        }
+    }
+
+    fn hand_out_preview(&mut self, id: NodeId, result: Result<Preview, String>) {
+        let (mut text, mut problem, mut picture) = (GString::new(), GString::new(), None);
+        match result {
+            Ok(Preview::Text(t)) => text = GString::from(&t),
+            Ok(Preview::Image { width, height, rgba }) => {
+                picture = to_image(width, height, rgba);
+            }
+            Err(e) => problem = GString::from(&e),
+        }
+        self.signals().preview_ready().emit(i64::from(id), &text, picture.as_ref(), &problem);
+    }
+
+    fn use_tree(&mut self, tree: Arc<Tree>, finished: bool, live: bool) {
+        self.cancel_search.store(true, Ordering::Relaxed);
+        self.tree = Some(tree);
+        self.generation += 1;
+        self.folders.clear();
+        self.signals().tree_changed().emit(finished, live);
+    }
+
+    #[func]
+    fn has_tree(&self) -> bool {
+        self.tree.is_some()
+    }
+
+    #[func]
+    fn node_count(&self) -> i64 {
+        self.tree.as_ref().map_or(0, |t| t.len() as i64)
+    }
+
+    /// The id for a path, or -1. Takes the raw path from `path_of`.
+    #[func]
+    fn find(&self, path: PackedByteArray) -> i64 {
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(path.as_slice()));
+        self.tree.as_ref().and_then(|t| t.find(&path)).map_or(-1, i64::from)
+    }
+
+    /// Raw bytes, because a file name is not always valid text.
+    #[func]
+    fn path_of(&self, id: i64) -> PackedByteArray {
+        let path = self.tree.as_ref().and_then(|t| t.path(to_id(id)));
+        path.map(|p| PackedByteArray::from(p.as_os_str().as_bytes())).unwrap_or_default()
+    }
+
+    #[func]
+    fn parent_of(&self, id: i64) -> i64 {
+        let node = self.tree.as_ref().and_then(|t| t.node(to_id(id)).copied());
+        node.filter(|_| to_id(id) != ROOT).map_or(-1, |n| i64::from(n.parent))
+    }
+
+    #[func]
+    fn info(&self, id: i64) -> VarDictionary {
+        let Some(tree) = &self.tree else { return VarDictionary::new() };
+        let id = to_id(id);
+        let Some(node) = tree.node(id) else { return VarDictionary::new() };
+        let path = tree.path(id).unwrap_or_default();
+        let name =
+            if id == ROOT { tree.name(id) } else { tree.name(id).rsplit(|b| *b == b'/').next().unwrap_or_default() };
+        let has = |f: u8| node.flags & f != 0;
+        vdict! {
+            "name" => &GString::from(&display_name(name)),
+            "path" => &GString::from(&display_name(path.as_os_str().as_bytes())),
+            "is_dir" => node.kind == Kind::Dir,
+            "is_link" => node.kind == Kind::Symlink,
+            "size" => signed(node.size),
+            "size_text" => &GString::from(&human_size(node.size)),
+            "apparent_text" => &GString::from(&human_size(node.apparent)),
+            "files" => i64::from(node.files),
+            "children" => i64::from(node.child_count),
+            "mtime" => node.mtime,
+            "class" => node.class as i64,
+            "class_name" => &GString::from(node.class.label()),
+            "unreadable" => has(flag::UNREADABLE),
+            "incomplete" => has(flag::INCOMPLETE | flag::TRUNCATED | flag::UNREADABLE),
+            "mount" => has(flag::MOUNT),
+            "hard_link" => has(flag::HARD_LINK),
+        }
+    }
+
+    /// Subfolders, biggest first.
+    #[func]
+    fn subfolders(&self, id: i64, limit: i64) -> PackedInt64Array {
+        to_ids(&self.sorted_children(to_id(id), limit.clamp(0, MAX_CHILDREN), true))
+    }
+
+    fn sorted_children(&self, id: NodeId, limit: i64, folders: bool) -> Vec<NodeId> {
+        let Some(tree) = &self.tree else { return Vec::new() };
+        let mut list: Vec<(u64, NodeId)> = tree
+            .children(id)
+            .filter_map(|c| tree.node(c).map(|n| (n, c)))
+            .filter(|(n, _)| (n.kind == Kind::Dir) == folders)
+            .map(|(n, c)| (n.size, c))
+            .collect();
+        list.sort_unstable_by_key(|(size, c)| (std::cmp::Reverse(*size), *c));
+        list.into_iter().take(limit as usize).map(|(_, c)| c).collect()
+    }
+
+    /// How many things that are not a folder are directly in here.
+    #[func]
+    fn direct_files(&self, id: i64) -> i64 {
+        let Some(tree) = &self.tree else { return 0 };
+        tree.children(to_id(id)).filter_map(|c| tree.node(c)).filter(|n| n.kind != Kind::Dir).count() as i64
+    }
+
+    /// Places the towers of a folder. Gives `buffer` for a MultiMesh with custom data, `count`,
+    /// `hidden` (files that did not fit) and `top` (highest tower).
+    #[func]
+    fn build_folder(&mut self, id: i64, radius: f64, max_towers: i64) -> VarDictionary {
+        let id = to_id(id);
+        let Some(tree) = self.tree.clone() else { return VarDictionary::new() };
+        if tree.node(id).is_none_or(|n| n.kind != Kind::Dir) || !(0.01..=100.0).contains(&radius) {
+            return VarDictionary::new();
+        }
+        let all = tree.children(id).filter_map(|c| tree.node(c)).filter(|n| n.kind != Kind::Dir).count();
+        let ids = self.sorted_children(id, max_towers.clamp(0, MAX_TOWERS), false);
+        let sizes: Vec<u64> = ids.iter().filter_map(|c| tree.node(*c)).map(|n| n.size).collect();
+        let list = towers(&sizes, radius as f32, &self.params);
+        let mut buffer = Vec::with_capacity(list.len() * FLOATS);
+        let week_ago = now() - framediskhaven_core::rank::DAY * 7;
+        for (child, t) in ids.iter().zip(&list) {
+            let Some(node) = tree.node(*child) else { continue };
+            let recent = if node.mtime >= week_ago { 1.0 } else { 0.0 };
+            // the mesh has its foot on zero, so no offset in height
+            buffer.extend([t.width, 0.0, 0.0, t.x, 0.0, t.height, 0.0, 0.0, 0.0, 0.0, t.width, t.z]);
+            buffer.extend([f32::from(node.class as u8), recent, t.height, 0.0]);
+        }
+        let top = list.iter().map(|t| t.height).fold(0.0f32, f32::max);
+        let count = ids.len();
+        self.folders.insert(id, Folder { ids, towers: list });
+        vdict! {
+            "buffer" => &PackedFloat32Array::from(buffer),
+            "count" => count as i64,
+            "hidden" => (all - count.min(all)) as i64,
+            "top" => top,
+        }
+    }
+
+    #[func]
+    fn drop_folder(&mut self, id: i64) {
+        self.folders.remove(&to_id(id));
+    }
+
+    /// Ids in the same order as the buffer.
+    #[func]
+    fn tower_ids(&self, folder: i64) -> PackedInt64Array {
+        self.folders.get(&to_id(folder)).map(|f| to_ids(&f.ids)).unwrap_or_default()
+    }
+
+    /// Foot and height of one tower as (x, height, z).
+    #[func]
+    fn tower_place(&self, folder: i64, index: i64) -> Vector3 {
+        let folder = self.folders.get(&to_id(folder));
+        let tower = folder.and_then(|f| f.towers.get(usize::try_from(index).ok()?));
+        tower.map_or(Vector3::ZERO, |t| Vector3::new(t.x, t.height, t.z))
+    }
+
+    /// Which tower is on the line, as (index, distance), or (-1, 0). In the space of the disc.
+    #[func]
+    fn pick_tower(&self, folder: i64, origin: Vector3, dir: Vector3) -> Vector2 {
+        self.folders
+            .get(&to_id(folder))
+            .and_then(|f| pick(&f.towers, [origin.x, origin.y, origin.z], [dir.x, dir.y, dir.z]))
+            .map_or(Vector2::new(-1.0, 0.0), |(n, d)| Vector2::new(n as f32, d))
+    }
+
+    /// Places for folders on a ring, each as (x, radius, z).
+    #[func]
+    fn ring_places(&self, ids: PackedInt64Array) -> PackedVector3Array {
+        let Some(tree) = &self.tree else { return PackedVector3Array::new() };
+        let count = ids.len().min(MAX_CHILDREN as usize);
+        let sizes: Vec<u64> =
+            ids.as_slice()[..count].iter().map(|id| tree.node(to_id(*id)).map_or(0, |n| n.size)).collect();
+        ring(&sizes, &self.params).into_iter().map(|d| Vector3::new(d.x, d.radius, d.z)).collect()
+    }
+
+    /// The class that takes the most space directly in this folder.
+    #[func]
+    fn main_class(&self, id: i64) -> i64 {
+        let Some(tree) = &self.tree else { return 0 };
+        let mut totals = [0u64; FileClass::COUNT];
+        for node in tree.children(to_id(id)).filter_map(|c| tree.node(c)).filter(|n| n.kind != Kind::Dir) {
+            let slot = &mut totals[node.class as usize];
+            *slot = slot.saturating_add(node.size);
+        }
+        (0..totals.len()).max_by_key(|n| (totals[*n], std::cmp::Reverse(*n))).unwrap_or(0) as i64
+    }
+
+    #[func]
+    fn ask_ranking(&self, kind: i64, scope: i64, limit: i64) {
+        let (Some(tree), Some(kind)) = (self.tree.clone(), Ranking::from_number(kind)) else { return };
+        let limit = usize::try_from(limit).unwrap_or(0);
+        self.jobs.ask(Request::Rank { tree, generation: self.generation, kind, scope: to_id(scope), limit });
+    }
+
+    #[func]
+    fn ask_classes(&self, scope: i64) {
+        let Some(tree) = self.tree.clone() else { return };
+        self.jobs.ask(Request::Classes { tree, generation: self.generation, scope: to_id(scope) });
+    }
+
+    /// A new search stops the one before.
+    #[func]
+    fn ask_search(&mut self, scope: i64, query: GString) {
+        self.cancel_search.store(true, Ordering::Relaxed);
+        self.cancel_search = Arc::new(AtomicBool::new(false));
+        let Some(tree) = self.tree.clone() else { return };
+        self.jobs.ask(Request::Search {
+            tree,
+            generation: self.generation,
+            scope: to_id(scope),
+            query: query.to_string(),
+            cancel: self.cancel_search.clone(),
+        });
+    }
+
+    #[func]
+    fn ask_preview(&self, id: i64) {
+        let id = to_id(id);
+        let found = self.tree.as_ref().and_then(|t| t.node(id).filter(|n| n.kind == Kind::File).and(t.path(id)));
+        if let Some(path) = found {
+            self.jobs.ask(Request::Preview { id, generation: self.generation, path });
+        }
+    }
+
+    #[func]
+    fn ask_details(&self, id: i64) {
+        let id = to_id(id);
+        if let Some(path) = self.tree.as_ref().and_then(|t| t.path(id)) {
+            self.jobs.ask(Request::Details { id, generation: self.generation, path });
+        }
+    }
+
+    /// Takes the raw path and not the id, so the viewer stays open when the tree changes.
+    #[func]
+    fn ask_view(&self, path: PackedByteArray, start: i64) {
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(path.as_slice()));
+        self.jobs.ask(Request::View { path, start: u64::try_from(start).unwrap_or(0) });
+    }
+
+    /// Opens a file with the app of the system. Gives the problem, or nothing when it started.
+    /// `confirmed`: the user said yes to the question.
+    #[func]
+    fn open_file(&self, path: PackedByteArray, confirmed: bool) -> GString {
+        start_with(|p| launch::open(p, confirmed), &path)
+    }
+
+    /// Runs a program. Ask the user first!
+    #[func]
+    fn run_file(&self, path: PackedByteArray) -> GString {
+        start_with(launch::run, &path)
+    }
+
+    #[func]
+    fn date_text(unix: i64) -> GString {
+        GString::from(&date(unix))
+    }
+
+    #[func]
+    fn watch(&mut self, ids: PackedInt64Array) {
+        let Some(tree) = &self.tree else { return };
+        let paths: Vec<PathBuf> = ids.as_slice().iter().filter_map(|id| tree.path(to_id(*id))).collect();
+        if let Some(watcher) = &mut self.watcher {
+            watcher.set(paths);
+        }
+    }
+
+    #[func]
+    fn size_text(bytes: i64) -> GString {
+        GString::from(&human_size(u64::try_from(bytes).unwrap_or(0)))
+    }
+
+    #[func]
+    fn class_label(class: i64) -> GString {
+        let class = u8::try_from(class).ok().and_then(FileClass::from_u8).unwrap_or(FileClass::Other);
+        GString::from(class.label())
+    }
+}

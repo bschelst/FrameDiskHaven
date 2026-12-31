@@ -1,0 +1,16 @@
+[package]
+name = "framediskhaven-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "framediskhaven-cli"
+path = "src/main.rs"
+
+[dependencies]
+framediskhaven-core = { path = "../framediskhaven-core" }
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+target/
+.tools/
+dist/
+godot/.godot/
+godot/bin/
+*.fdhidx
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks

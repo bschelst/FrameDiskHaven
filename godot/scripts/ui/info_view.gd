@@ -1,0 +1,268 @@
+class_name InfoView
+extends Control
+## Card next to the thing you selected: all details, and buttons to look at it or to start it.
+
+signal view_file(path: PackedByteArray)
+signal enter_folder(id: int)
+signal changed
+
+const MAX_ROWS := 17
+
+var haven: Node
+var id := -1
+var path := PackedByteArray()
+
+var _name: Label
+var _size: Label
+var _note: Label
+var _picture := TextureRect.new()
+var _text: Label
+var _rows := GridContainer.new()
+var _buttons := HBoxContainer.new()
+var _view: Button
+var _open: Button
+var _run: Button
+var _enter: Button
+var _ask := VBoxContainer.new()
+var _ask_text: Label
+var _ask_name: Label
+var _yes: Button
+var _wait := Timer.new()
+var _open_asks := false
+var _runs := true
+var _previewed := false
+var _remark := ""
+var _mark := ColorRect.new()
+
+
+func _ready() -> void:
+	var sheet := UiKit.sheet(30)
+	sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(sheet)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 8)
+	sheet.add_child(body)
+	_name = UiKit.text("", 40, Palette.TEXT, true)
+	_size = UiKit.text("", 72, Palette.TEXT, true)
+	_note = UiKit.text("", 25, Palette.WARN)
+	body.add_child(_name)
+	var big := HBoxContainer.new()
+	big.add_theme_constant_override("separation", 18)
+	_mark.custom_minimum_size = Vector2(16.0, 56.0)
+	_mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_size.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	big.add_child(_mark)
+	big.add_child(_size)
+	body.add_child(big)
+	body.add_child(_note)
+	_size.add_theme_constant_override("line_spacing", -10)
+	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_picture.custom_minimum_size.y = 200.0
+	body.add_child(_picture)
+	_rows.columns = 2
+	_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_rows.add_theme_constant_override("h_separation", 18)
+	_rows.add_theme_constant_override("v_separation", 3)
+	body.add_child(_rows)
+	_text = UiKit.text("", 25, Palette.DIM)
+	_text.max_lines_visible = 6
+	body.add_child(_text)
+	body.add_child(_buttons)
+	_make_buttons()
+	_make_question(body)
+	haven.preview_ready.connect(_on_preview)
+	haven.details_ready.connect(_on_details)
+
+
+func _make_buttons() -> void:
+	_buttons.add_theme_constant_override("separation", 8)
+	_enter = UiKit.button("Enter", 30, func() -> void: enter_folder.emit(id))
+	_view = UiKit.button("View", 30, func() -> void: view_file.emit(path))
+	_open = UiKit.button("Open with app", 30, _press_open)
+	_run = UiKit.button("Run", 30, _ask_about.bind(true))
+	for made: Button in [_enter, _view, _open, _run]:
+		made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_buttons.add_child(made)
+
+
+func _make_question(body: VBoxContainer) -> void:
+	_ask.add_theme_constant_override("separation", 8)
+	_ask_name = UiKit.text("", 28, Palette.TEXT, true)
+	_ask_text = UiKit.text("", 25, Palette.WARN)
+	for label: Label in [_ask_name, _ask_text]:
+		label.clip_text = false
+		label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_ask.add_child(label)
+	_ask_name.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	# "Yes" works after a moment, so a double click is never a yes
+	_wait.one_shot = true
+	_wait.wait_time = 0.7
+	_wait.timeout.connect(_allow_yes)
+	add_child(_wait)
+	_yes = UiKit.button("", 30, _on_yes)
+	for made: Button in [_yes, UiKit.button("No", 30, _show_question.bind(false))]:
+		made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(made)
+	_ask.add_child(row)
+	_ask.visible = false
+	body.add_child(_ask)
+
+
+func show_item(item: int) -> void:
+	id = item
+	path = haven.path_of(item)
+	var info: Dictionary = haven.info(item)
+	if info.is_empty():
+		return
+	_name.text = info.name
+	_size.text = info.size_text
+	_mark.color = (Palette.BRAND if info.is_dir else Palette.class_colour(info["class"]))
+	_remark = _notes(info)
+	_say(_remark)
+	_picture.visible = false
+	_text.visible = false
+	_show_question(false)
+	_fill([], [])
+	_enter.visible = info.is_dir
+	_open.visible = false
+	_view.visible = false
+	_run.visible = false
+	_open_asks = false
+	_previewed = false
+	haven.ask_details(item)
+	if not info.is_dir:
+		haven.ask_preview(item)
+
+
+func _notes(info: Dictionary) -> String:
+	if info.unreadable:
+		return "We may not read this folder"
+	if info.mount:
+		return "Another disk starts here, not scanned"
+	if info.incomplete:
+		return "Not complete, not everything in it was read"
+	if info.hard_link:
+		return "Second name of a file that is counted already"
+	return ""
+
+
+func _say(text: String) -> void:
+	_note.text = text
+	_note.visible = text != ""
+
+
+func _fill(labels: PackedStringArray, values: PackedStringArray) -> void:
+	for old in _rows.get_children():
+		_rows.remove_child(old)
+		old.queue_free()
+	for n in mini(labels.size(), MAX_ROWS):
+		var label := UiKit.text(labels[n], 27, Palette.DIM)
+		label.custom_minimum_size.x = 195.0
+		var value := UiKit.text(values[n], 27, Palette.TEXT)
+		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if labels[n] in ["Location", "Downloaded from", "Points to"]:
+			value.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+			value.max_lines_visible = 2
+			value.clip_text = false
+		_rows.add_child(label)
+		_rows.add_child(value)
+
+
+func _on_details(item: int, labels: PackedStringArray, values: PackedStringArray, can_view: bool, can_run: bool, open_asks: bool) -> void:
+	if item != id:
+		return
+	var info: Dictionary = haven.info(item)
+	if info.get("is_dir", false):
+		labels.insert(1, "Contains")
+		values.insert(1, "%s files,  %s things directly in it" % [UiKit.number(info.files), UiKit.number(info.children)])
+	_fill(labels, values)
+	_view.visible = can_view
+	_run.visible = can_run
+	_open.visible = not info.get("is_link", true)
+	_open_asks = open_asks
+	changed.emit()
+
+
+func _on_preview(item: int, text: String, picture: Image, _problem: String) -> void:
+	if item != id:
+		return
+	_previewed = true
+	_picture.visible = picture != null
+	_text.visible = text != ""
+	if picture != null:
+		_picture.texture = ImageTexture.create_from_image(picture)
+	_text.text = text.left(1200)
+
+
+func _show_question(yes: bool) -> void:
+	_ask.visible = yes
+	_buttons.visible = not yes
+	changed.emit()
+
+
+func _press_open() -> void:
+	if _open_asks:
+		_ask_about(false)
+	else:
+		_open_file(false)
+
+
+## The whole name, so an ending like .sh cannot hide behind a row of spaces.
+func _ask_about(runs: bool) -> void:
+	_runs = runs
+	# the name that is on the card, that one belongs to `path`
+	var shown := _name.text
+	while shown.contains("   "):
+		shown = shown.replace("   ", " ␣ ")
+	_ask_name.text = shown
+	_ask_text.text = "It can do everything that you can do. Only go on when you trust it."
+	if not runs:
+		_ask_text.text = "Your system may start this file as a program. " + _ask_text.text
+	_yes.text = "Yes, run it" if runs else "Yes, open it"
+	_yes.disabled = true
+	_wait.start()
+	_show_question(true)
+
+
+func _allow_yes() -> void:
+	_yes.disabled = false
+	changed.emit()
+
+
+func _on_yes() -> void:
+	_show_question(false)
+	if _runs:
+		_run_file()
+	else:
+		_open_file(true)
+
+
+## The same file in a new tree: leave everything on the card where it is.
+func renew(item: int) -> void:
+	id = item
+	var info: Dictionary = haven.info(item)
+	_size.text = info.get("size_text", "")
+	haven.ask_details(item)
+	# a message like "Started" stays
+	if _note.text == _remark and not info.is_empty():
+		_remark = _notes(info)
+		_say(_remark)
+	# the answer for the old tree does not come any more
+	if not _previewed and not info.get("is_dir", true):
+		haven.ask_preview(item)
+
+
+func _open_file(confirmed: bool) -> void:
+	var problem: String = haven.open_file(path, confirmed)
+	if problem != "":
+		haven.ask_details(id)
+	_say("Asked your system to open it" if problem == "" else problem)
+
+
+func _run_file() -> void:
+	var problem: String = haven.run_file(path)
+	_say("Started" if problem == "" else problem)

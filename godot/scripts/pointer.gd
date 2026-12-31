@@ -1,0 +1,135 @@
+class_name Pointer
+extends Node3D
+## The line you point with. Looks for panels first, then for the city.
+
+signal selected(hit: Dictionary)
+signal hovered(hit: Dictionary)
+
+const REACH := 40.0
+
+var panels: Array[Panel3D] = []
+var city: City
+var show_line := true
+var active := true
+
+var _panel: Panel3D
+var _hit: Dictionary = {}
+var _line := MeshInstance3D.new()
+var _dot := MeshInstance3D.new()
+var _seen_from := Transform3D()
+var _quiet := 0
+
+
+func _ready() -> void:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Palette.ACCENT
+	material.render_priority = 20
+	var tube := CylinderMesh.new()
+	tube.top_radius = 0.0008
+	tube.bottom_radius = 0.0025
+	tube.height = 1.0
+	tube.radial_segments = 5
+	tube.rings = 0
+	_line.mesh = tube
+	_line.material_override = material
+	add_child(_line)
+	var ball := SphereMesh.new()
+	ball.radius = 0.012
+	ball.height = 0.024
+	ball.radial_segments = 10
+	ball.rings = 5
+	_dot.mesh = ball
+	_dot.material_override = material
+	add_child(_dot)
+	_line.visible = false
+	_dot.visible = false
+
+
+## Looks along the -Z of this node.
+func update() -> void:
+	if not active:
+		_leave_panel()
+		_line.visible = false
+		_dot.visible = false
+		return
+	# a hand that lies still does not need a new search each frame
+	if global_transform.is_equal_approx(_seen_from) and _quiet < 12:
+		_quiet += 1
+		return
+	_quiet = 0
+	_seen_from = global_transform
+	var origin := global_position
+	var along := -global_basis.z.normalized()
+	var best: Panel3D = null
+	var found := {}
+	for panel in panels:
+		var hit := panel.hit(origin, along)
+		if not hit.is_empty() and (found.is_empty() or hit.distance < found.distance):
+			best = panel
+			found = hit
+	if best != _panel:
+		_leave_panel()
+		_panel = best
+	if _panel:
+		_panel.point_at(found.pixel)
+		_set_hit({})
+	else:
+		found = city.pick(origin, along)
+		_set_hit(found)
+	_draw_line(found)
+
+
+func press() -> void:
+	_seen_from = Transform3D()
+	update()
+	if _panel:
+		_panel.press(true)
+	else:
+		selected.emit(_hit)
+
+
+func release() -> void:
+	if _panel:
+		_panel.press(false)
+
+
+## Lets go without a click.
+func cancel() -> void:
+	_leave_panel()
+	_seen_from = Transform3D()
+
+
+func wheel(up: bool) -> bool:
+	if _panel == null:
+		return false
+	var button := MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+	_panel.press(true, button)
+	_panel.press(false, button)
+	return true
+
+
+func on_panel() -> bool:
+	return _panel != null
+
+
+func _set_hit(hit: Dictionary) -> void:
+	if hit.get("id", -1) != _hit.get("id", -1):
+		hovered.emit(hit)
+	_hit = hit
+
+
+func _leave_panel() -> void:
+	if _panel:
+		_panel.leave()
+	_panel = null
+
+
+func _draw_line(hit: Dictionary) -> void:
+	var length: float = minf(hit.get("distance", 1.2), REACH)
+	_line.visible = show_line
+	_line.position = Vector3(0.0, 0.0, -length * 0.5)
+	_line.basis = Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3(1.0, length, 1.0))
+	_dot.visible = show_line and not hit.is_empty()
+	_dot.position = Vector3(0.0, 0.0, -length)
+	_dot.scale = Vector3.ONE * clampf(length * 0.35, 0.4, 3.0)

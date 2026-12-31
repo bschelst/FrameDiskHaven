@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["crates/framediskhaven-core", "crates/framediskhaven-layout", "crates/framediskhaven-cli", "crates/framediskhaven-godot"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"

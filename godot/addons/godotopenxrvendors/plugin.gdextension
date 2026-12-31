@@ -1,0 +1,11 @@
+[configuration]
+
+entry_symbol = "plugin_library_init"
+compatibility_minimum = "4.6"
+
+[libraries]
+
+linux.debug.x86_64 = "res://addons/godotopenxrvendors/.bin/linux/template_debug/x86_64/libgodotopenxrvendors.so"
+linux.release.x86_64 = "res://addons/godotopenxrvendors/.bin/linux/template_release/x86_64/libgodotopenxrvendors.so"
+linux.debug.arm64 = "res://addons/godotopenxrvendors/.bin/linux/template_debug/arm64/libgodotopenxrvendors.so"
+linux.release.arm64 = "res://addons/godotopenxrvendors/.bin/linux/template_release/arm64/libgodotopenxrvendors.so"

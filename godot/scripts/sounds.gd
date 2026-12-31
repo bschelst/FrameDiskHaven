@@ -1,0 +1,47 @@
+class_name Sounds
+extends Node3D
+## Short tones, made at the start. No sound files needed.
+
+const RATE := 22050
+
+var enabled := true
+var _player := AudioStreamPlayer3D.new()
+var _tones: Dictionary[StringName, AudioStreamWAV] = {}
+
+
+func _ready() -> void:
+	_player.unit_size = 4.0
+	_player.volume_db = -14.0
+	add_child(_player)
+	_tones[&"point"] = _tone([1320.0], 0.03)
+	_tones[&"select"] = _tone([660.0, 990.0], 0.13)
+	_tones[&"enter"] = _tone([220.0, 330.0, 495.0], 0.45)
+	_tones[&"up"] = _tone([330.0, 247.0], 0.3)
+
+
+func play(which: StringName, at: Vector3) -> void:
+	if not enabled:
+		return
+	_player.global_position = at
+	_player.stream = _tones[which]
+	_player.play()
+
+
+func _tone(notes: Array[float], seconds: float) -> AudioStreamWAV:
+	var count := int(RATE * seconds)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	for n in count:
+		var t := float(n) / RATE
+		var part := float(n) / count
+		var value := 0.0
+		for k in notes.size():
+			# the notes come in one after the other
+			value += sin(TAU * notes[k] * t) * smoothstep(0.0, 0.08, part - 0.18 * k)
+		value *= pow(1.0 - part, 2.0) * minf(1.0, part * 40.0) / notes.size()
+		data.encode_s16(n * 2, int(clampf(value, -1.0, 1.0) * 26000.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.data = data
+	return wav

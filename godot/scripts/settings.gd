@@ -1,0 +1,79 @@
+class_name Settings
+extends RefCounted
+## Choices and bookmarks. The file can be edited by hand, so every value is checked on load.
+
+const FILE := "user://settings.cfg"
+const MAX_BOOKMARKS := 40
+
+var root_path := ""
+var cross_mounts := false
+var threads := 2
+var battery_saver := false
+var smooth_flight := true
+var vignette := true
+var sound := true
+var bookmarks: Array[PackedByteArray] = []
+
+
+func load_file() -> void:
+	root_path = OS.get_environment("HOME")
+	var file := ConfigFile.new()
+	if file.load(FILE) != OK:
+		# keep a broken file, else the next save throws the bookmarks away
+		if FileAccess.file_exists(FILE):
+			push_warning("settings are not readable, kept as %s.bad" % FILE)
+			DirAccess.rename_absolute(FILE, FILE + ".bad")
+		return
+	var saved: Variant = file.get_value("scan", "root", root_path)
+	if saved is String and (saved as String).is_absolute_path() and DirAccess.dir_exists_absolute(saved as String):
+		root_path = saved
+	cross_mounts = _flag(file, "scan", "cross_mounts", cross_mounts)
+	var count: Variant = file.get_value("scan", "threads", threads)
+	threads = clampi(count, 1, 4) if count is int else 2
+	battery_saver = _flag(file, "view", "battery_saver", battery_saver)
+	smooth_flight = _flag(file, "view", "smooth_flight", smooth_flight)
+	vignette = _flag(file, "view", "vignette", vignette)
+	sound = _flag(file, "view", "sound", sound)
+	var list: Variant = file.get_value("bookmarks", "paths", [])
+	if list is Array:
+		for item: Variant in (list as Array).slice(0, MAX_BOOKMARKS):
+			if item is String and _is_hex(item as String) and (item as String).length() % 2 == 0:
+				bookmarks.append((item as String).hex_decode())
+
+
+func save_file() -> void:
+	var file := ConfigFile.new()
+	file.set_value("scan", "root", root_path)
+	file.set_value("scan", "cross_mounts", cross_mounts)
+	file.set_value("scan", "threads", threads)
+	file.set_value("view", "battery_saver", battery_saver)
+	file.set_value("view", "smooth_flight", smooth_flight)
+	file.set_value("view", "vignette", vignette)
+	file.set_value("view", "sound", sound)
+	file.set_value("bookmarks", "paths", bookmarks.map(func(b: PackedByteArray) -> String: return b.hex_encode()))
+	var problem := file.save(FILE)
+	if problem != OK:
+		push_warning("settings not saved: %s" % error_string(problem))
+
+
+## Raw path bytes. Gives true when it is a bookmark now.
+func toggle_bookmark(path: PackedByteArray) -> bool:
+	var at := bookmarks.find(path)
+	if at >= 0:
+		bookmarks.remove_at(at)
+	elif not path.is_empty() and bookmarks.size() < MAX_BOOKMARKS:
+		bookmarks.append(path)
+	save_file()
+	return bookmarks.has(path)
+
+
+func _is_hex(text: String) -> bool:
+	for letter in text:
+		if not "0123456789abcdef".contains(letter):
+			return false
+	return true
+
+
+func _flag(file: ConfigFile, section: String, key: String, fallback: bool) -> bool:
+	var value: Variant = file.get_value(section, key, fallback)
+	return value if value is bool else fallback

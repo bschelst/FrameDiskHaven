@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name City
 extends Node3D
 ## One folder in the middle, its subfolders on a ring below, and theirs below that.
@@ -37,6 +38,11 @@ var _named: Dictionary[int, Label3D] = {}
 var _labels := Node3D.new()
 var _tower_material: ShaderMaterial
 var _tower_box: ArrayMesh
+var _tower_sides: ArrayMesh
+var _open: OpenBlock
+## The last picture that came in, it can be earlier than the block that shows it.
+var _picture: Image
+var _picture_id := -1
 var _lit: Dictionary[int, bool] = {}
 var _selected := -1
 var _hovered := -1
@@ -50,7 +56,9 @@ func _ready() -> void:
 	_tower_material.shader = preload("res://shaders/tower.gdshader")
 	_tower_material.set_shader_parameter("palette", Palette.shader_colours())
 	_tower_material.set_shader_parameter("accent", Palette.ACCENT)
-	_tower_box = _make_box()
+	_tower_material.set_shader_parameter("icons", preload("res://textures/icons.png"))
+	_tower_box = _make_box(true)
+	_tower_sides = _make_box(false)
 	var disc_material := ShaderMaterial.new()
 	disc_material.shader = preload("res://shaders/disc.gdshader")
 	disc_material.set_shader_parameter("palette", Palette.shader_colours())
@@ -142,6 +150,7 @@ func _place_of(id: int) -> Dictionary:
 
 
 func _build() -> void:
+	_drop_open()
 	for id: int in _towers:
 		haven.drop_folder(id)
 		_towers[id].queue_free()
@@ -275,7 +284,7 @@ func _mark_towers(folder: int) -> void:
 	var ids: PackedInt64Array = haven.tower_ids(folder)
 	for n in ids.size():
 		if _lit.has(ids[n]) or ids[n] == _selected:
-			_light_tower(folder, n, 1.0 if ids[n] == _selected else 0.7)
+			_light_tower(folder, n, _light_of(ids[n]))
 
 
 func _light_tower(folder: int, index: int, value: float) -> void:
@@ -286,6 +295,8 @@ func _light_tower(folder: int, index: int, value: float) -> void:
 
 
 func _light_of(id: int) -> float:
+	if _open and id == _open.id:
+		return -1.0
 	if id == _selected or id == _hovered:
 		return 1.0
 	return 0.7 if _lit.has(id) else 0.0
@@ -314,14 +325,141 @@ func light_up(ids: PackedInt64Array) -> void:
 	_refresh_light(changed)
 
 
-func select(id: int) -> void:
+## The block of this file opens. With -1 the open one closes. `at_once` is for when only the data is new.
+func select(id: int, at_once: bool = false) -> void:
 	var old := _selected
 	_selected = id
+	if at_once:
+		# the same file, only with an other number
+		_picture_id = id
 	_refresh_light([old, id])
+	if _open and _open.id != id:
+		_close_block()
+	if id < 0:
+		return
+	if is_entering() and not at_once:
+		if not _motion.finished.is_connected(_open_selected):
+			_motion.finished.connect(_open_selected, CONNECT_ONE_SHOT)
+		return
+	_open_selected()
+	if at_once and _open:
+		_open.stop()
+		_open.set_amount(1.0)
+
+
+func _open_selected() -> void:
+	if _selected < 0:
+		return
+	# an other one can still be busy with closing
+	if _open == null or _open.id != _selected:
+		if not _take_block(_find_block(_selected)):
+			return
+	_open.move_to(1.0)
+
+
+func _find_block(id: int) -> Dictionary:
+	for folder: int in _towers:
+		var index := (haven.tower_ids(folder) as PackedInt64Array).find(id)
+		if index >= 0:
+			return { "id": id, "folder": folder, "index": index }
+	return {}
+
+
+## Puts a block that can open in the place of a normal one.
+func _take_block(hit: Dictionary) -> bool:
+	if not _towers.has(hit.get("folder", -1)):
+		return false
+	_drop_open()
+	var node := _towers[hit.folder]
+	var place: Vector3 = haven.tower_place(hit.folder, hit.index)
+	var foot := node.position + Vector3(place.x, 0.0, place.z)
+	var eye := get_viewport().get_camera_3d()
+	var away := foot - global_transform.affine_inverse() * eye.global_position if eye else Vector3.FORWARD
+	_open = OpenBlock.new()
+	_open.id = hit.id
+	_open.folder = hit.folder
+	_open.index = hit.index
+	_open.position = foot
+	add_child(_open)
+	_open.setup(haven.tower_width(hit.folder, hit.index), place.y, node.multimesh.get_instance_custom_data(hit.index), _tower_sides, _tower_material, away)
+	if _picture_id == _open.id:
+		_open.show_picture(_picture)
+	_refresh_light([_open.id])
+	return true
+
+
+func _close_block() -> void:
+	var block := _open
+	block.move_to(0.0).finished.connect(func() -> void:
+		if block == _open:
+			_drop_open()
+			# the card of the block before this one can still be there
+			if block.id != _selected:
+				_open_selected())
+
+
+func _drop_open() -> void:
+	if _open == null:
+		return
+	var id := _open.id
+	_open.queue_free()
+	_open = null
+	_refresh_light([id])
+
+
+## Which block does this fingertip touch? World space, the same answer as pick().
+func touch(point: Vector3, reach: float) -> Dictionary:
+	var at := global_transform.affine_inverse() * point
+	var near := reach / maxf(global_basis.get_scale().x, 0.001)
+	for disc in _discs:
+		if not _towers.has(disc.id) or disc.kind == Kind.FAR:
+			continue
+		var spot: Vector3 = at - disc.at - Vector3(0.0, 0.015, 0.0)
+		if spot.y < -near or spot.y > disc.top + near or Vector2(spot.x, spot.z).length() > disc.radius + near:
+			continue
+		var index: int = haven.touch_tower(disc.id, spot, near)
+		if index >= 0:
+			return { "id": haven.tower_ids(disc.id)[index], "is_dir": false, "folder": disc.id, "index": index, "point": point, "distance": 0.0 }
+	return {}
+
+
+## A hand takes the lid. Gives how far it is open already, or -1 when there is no such block.
+func take_lid(hit: Dictionary) -> float:
+	if _open == null or _open.id != hit.get("id", -1):
+		if not _take_block(hit):
+			return -1.0
+	_open.stop()
+	return _open.amount
+
+
+func pull_lid(id: int, amount: float) -> void:
+	if _open and _open.id == id:
+		_open.set_amount(amount)
+
+
+## Gives false when that block is not there any more.
+func leave_lid(id: int, open: bool) -> bool:
+	if _open == null or _open.id != id:
+		return false
+	if open:
+		_open.move_to(1.0)
+	else:
+		_close_block()
+	return true
+
+
+func show_picture(id: int, picture: Image) -> void:
+	_picture_id = id
+	_picture = picture
+	if _open and _open.id == id:
+		_open.show_picture(picture)
 
 
 ## Call before new ids come in, the old ones mean nothing then.
 func forget_ids() -> void:
+	if _picture_id != _selected:
+		_picture = null
+	_picture_id = -1
 	_lit.clear()
 	_selected = -1
 	_hovered = -1
@@ -341,7 +479,7 @@ func hover(hit: Dictionary) -> void:
 ## Name and size of the thing you point at.
 func _show_tag(id: int) -> void:
 	var info: Dictionary = haven.info(id) if id >= 0 else {}
-	_tag.visible = not info.is_empty() and id != focus and _is_shown(id)
+	_tag.visible = not info.is_empty() and id != focus and _is_shown(id) and not (_open and _open.id == id)
 	for named: int in _named:
 		_named[named].visible = not _tag.visible
 	if _tag.visible:
@@ -490,10 +628,12 @@ func _new_multimesh(mesh: Mesh) -> MultiMesh:
 
 
 ## A box with its foot on zero and without a bottom, nobody sees that one.
-func _make_box() -> ArrayMesh:
+func _make_box(with_top: bool) -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var sides: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD, Vector3.UP]
+	var sides: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]
+	if with_top:
+		sides.append(Vector3.UP)
 	for normal in sides:
 		var u := Vector3(normal.y, normal.z, normal.x)
 		var v := normal.cross(u)

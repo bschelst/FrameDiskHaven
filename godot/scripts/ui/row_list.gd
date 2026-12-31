@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name RowList
 extends Control
 ## Draws the ranking rows itself: number, name, place, size and a bar behind it.

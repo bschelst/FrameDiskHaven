@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name Pointer
 extends Node3D
 ## The line you point with. Looks for panels first, then for the city.
@@ -11,6 +12,12 @@ var panels: Array[Panel3D] = []
 var city: City
 var show_line := true
 var active := true
+## Where the line begins to be drawn. What you point at does not change by this.
+var line_start := Vector3.ZERO:
+	set(value):
+		if not value.is_equal_approx(line_start):
+			line_start = value
+			_seen_from = Transform3D()
 
 var _panel: Panel3D
 var _hit: Dictionary = {}
@@ -50,6 +57,8 @@ func _ready() -> void:
 func update() -> void:
 	if not active:
 		_leave_panel()
+		_hit = {}
+		_seen_from = Transform3D()
 		_line.visible = false
 		_dot.visible = false
 		return
@@ -128,8 +137,11 @@ func _leave_panel() -> void:
 func _draw_line(hit: Dictionary) -> void:
 	var length: float = minf(hit.get("distance", 1.2), REACH)
 	_line.visible = show_line
-	_line.position = Vector3(0.0, 0.0, -length * 0.5)
-	_line.basis = Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3(1.0, length, 1.0))
+	var end := Vector3(0.0, 0.0, -length)
+	# closer than the finger: then just the straight way
+	var start := line_start if end.z < line_start.z - 0.02 else Vector3.ZERO
+	_line.position = (start + end) * 0.5
+	_line.basis = Basis(Quaternion(Vector3.UP, (end - start).normalized())) * Basis.from_scale(Vector3(1.0, start.distance_to(end), 1.0))
 	_dot.visible = show_line and not hit.is_empty()
-	_dot.position = Vector3(0.0, 0.0, -length)
+	_dot.position = end
 	_dot.scale = Vector3.ONE * clampf(length * 0.35, 0.4, 3.0)

@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name Panel3D
 extends MeshInstance3D
 ## A normal 2D interface on a sheet of light. It is only drawn again when something changed.

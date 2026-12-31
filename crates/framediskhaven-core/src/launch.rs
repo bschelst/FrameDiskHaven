@@ -1,8 +1,10 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Starts other programs. The only place that does, and only after the user confirmed it.
 //! No shell comes near a file name here.
 
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
 use rustix::fs::Access;
 
@@ -40,8 +42,11 @@ fn looks_active(head: &[u8]) -> bool {
         || head.windows(STARTER_TEXT.len()).any(|w| w == STARTER_TEXT)
 }
 
-/// Starts the file itself, in its own folder.
-pub fn run(path: &Path) -> Result<(), CoreError> {
+/// After this time it is no failed start any more, just a program that ended.
+const START_TIME: Duration = Duration::from_secs(20);
+
+/// Starts the file itself, in its own folder. `failed` is called later, from another thread, when it went wrong.
+pub fn run(path: &Path, failed: impl FnOnce(String) + Send + 'static) -> Result<(), CoreError> {
     if !can_run(path) {
         return Err(CoreError::NoLaunch("this file is not a program"));
     }
@@ -49,12 +54,12 @@ pub fn run(path: &Path) -> Result<(), CoreError> {
     if let Some(folder) = path.parent() {
         command.current_dir(folder);
     }
-    start(command, path)
+    start(command, path, move |status| failed(run_problem(status)))
 }
 
 /// Gives the file to the app that the system has for this type. `confirmed` says that the user got the
 /// question. Checked here again, because the file can be different since the card was opened.
-pub fn open(path: &Path, confirmed: bool) -> Result<(), CoreError> {
+pub fn open(path: &Path, confirmed: bool, failed: impl FnOnce(String) + Send + 'static) -> Result<(), CoreError> {
     // absolute, so a name that starts with a dash can never be read as an option
     if !path.is_absolute() || !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() || m.is_dir()) {
         return Err(CoreError::NoLaunch("only normal files and folders can be opened"));
@@ -66,12 +71,84 @@ pub fn open(path: &Path, confirmed: bool) -> Result<(), CoreError> {
     if !confirmed && open_can_start(path) {
         return Err(CoreError::NoLaunch("this file can start a program, press Open again"));
     }
-    let mut command = Command::new("xdg-open");
-    command.arg(path);
-    start(command, path)
+    let path = path.to_path_buf();
+    // asking which app it will be takes a moment, so not on the thread that draws
+    std::thread::Builder::new()
+        .name("fdh-open".into())
+        .spawn(move || {
+            if let Some(app) = terminal_app(&path) {
+                return failed(format!("Only {app} can open this, and that needs a terminal. Use View here"));
+            }
+            let mut command = Command::new("xdg-open");
+            command.arg(&path);
+            let (tell, told) = std::sync::mpsc::channel();
+            match start(command, &path, move |status| drop(tell.send(open_problem(status)))) {
+                Err(_) => failed("Your system has no xdg-open, so it cannot open files".into()),
+                Ok(()) => {
+                    if let Ok(problem) = told.recv() {
+                        failed(problem);
+                    }
+                }
+            }
+        })
+        .map(drop)
+        .map_err(|e| CoreError::io(Path::new("xdg-open"), e))
 }
 
-fn start(mut command: Command, path: &Path) -> Result<(), CoreError> {
+/// The name of the app for this file, when it only works in a terminal. That would start without any window.
+fn terminal_app(path: &Path) -> Option<String> {
+    let kind = ask_mime("filetype", path.as_os_str())?;
+    let starter = ask_mime("default", kind.as_ref())?;
+    // it comes from a settings file, so it may not walk to other folders
+    if starter.contains('/') {
+        return None;
+    }
+    let text = app_folders().iter().find_map(|dir| std::fs::read_to_string(dir.join(&starter)).ok())?;
+    needs_terminal(&text).then(|| starter.trim_end_matches(".desktop").to_owned())
+}
+
+fn ask_mime(what: &str, about: &std::ffi::OsStr) -> Option<String> {
+    let answer = Command::new("xdg-mime").args(["query", what]).arg(about).stdin(Stdio::null()).output().ok()?;
+    let line = String::from_utf8(answer.stdout).ok()?.lines().next()?.trim().to_owned();
+    (!line.is_empty()).then_some(line)
+}
+
+fn app_folders() -> Vec<PathBuf> {
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    let own = set("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| set("HOME").map(|home| Path::new(&home).join(".local/share")));
+    let shared = set("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    own.into_iter().chain(std::env::split_paths(&shared)).map(|dir| dir.join("applications")).collect()
+}
+
+/// Only the first group counts, the later ones are extra actions.
+fn needs_terminal(starter: &str) -> bool {
+    starter
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "[Desktop Entry]")
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.split_once('='))
+        .any(|(key, value)| key.trim() == "Terminal" && value.trim() == "true")
+}
+
+fn run_problem(status: ExitStatus) -> String {
+    status.code().map_or_else(|| "The program crashed".into(), |code| format!("The program stopped with error {code}"))
+}
+
+/// The numbers are from the manual of xdg-open.
+fn open_problem(status: ExitStatus) -> String {
+    match status.code() {
+        Some(2) => "Your system cannot find this file any more".into(),
+        Some(3) => "Your system has no app for this kind of file".into(),
+        Some(code) => format!("Your system could not open it (error {code})"),
+        None => "Your system could not open it".into(),
+    }
+}
+
+fn start(mut command: Command, path: &Path, failed: impl FnOnce(ExitStatus) + Send + 'static) -> Result<(), CoreError> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -79,7 +156,14 @@ fn start(mut command: Command, path: &Path) -> Result<(), CoreError> {
         .spawn()
         .map_err(|e| CoreError::io(path, e))?;
     // somebody has to wait for it, else it stays behind as a zombie
-    let _ = std::thread::Builder::new().name("fdh-child".into()).spawn(move || child.wait());
+    let begin = Instant::now();
+    let _ = std::thread::Builder::new().name("fdh-child".into()).spawn(move || {
+        if let Ok(status) = child.wait() {
+            if !status.success() && begin.elapsed() < START_TIME {
+                failed(status);
+            }
+        }
+    });
     Ok(())
 }
 
@@ -94,12 +178,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("-odd; name $(x).sh");
         fs::write(&file, "#!/bin/sh\necho yes > made\n").unwrap();
-        assert!(run(&file).is_err());
+        assert!(run(&file, |_| ()).is_err());
         fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
         // just written, so the kernel can say "text file busy" when another test forks now
         let started = (0..20).any(|_| {
             std::thread::sleep(std::time::Duration::from_millis(20));
-            run(&file).is_ok()
+            run(&file, |_| ()).is_ok()
         });
         assert!(started);
         let made = dir.path().join("made");
@@ -112,7 +196,33 @@ mod tests {
         assert!(made.exists());
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&file, &link).unwrap();
-        assert!(run(&link).is_err() && run(dir.path()).is_err() && run(Path::new("sh")).is_err());
+        assert!(
+            run(&link, |_| ()).is_err() && run(dir.path(), |_| ()).is_err() && run(Path::new("sh"), |_| ()).is_err()
+        );
+    }
+
+    #[test]
+    fn tells_when_a_program_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("bad.sh");
+        fs::write(&file, "#!/bin/sh\nexit 3\n").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+        let (tell, told) = std::sync::mpsc::channel();
+        let started = (0..20).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            let tell = tell.clone();
+            run(&file, move |problem| tell.send(problem).unwrap()).is_ok()
+        });
+        assert!(started);
+        assert_eq!(told.recv_timeout(Duration::from_secs(5)).unwrap(), "The program stopped with error 3");
+    }
+
+    #[test]
+    fn knows_terminal_apps() {
+        assert!(needs_terminal("# x\n[Desktop Entry]\nName=Vim\nTerminal=true\n"));
+        assert!(needs_terminal("[Desktop Entry]\nTerminal = true"));
+        assert!(!needs_terminal("[Desktop Entry]\nTerminal=false\n[Desktop Action x]\nTerminal=true\n"));
+        assert!(!needs_terminal("Terminal=true") && !needs_terminal(""));
     }
 
     #[test]
@@ -120,13 +230,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let starter = dir.path().join("x.Desktop");
         fs::write(&starter, "[Desktop Entry]\nExec=false\n").unwrap();
-        assert!(open(&starter, true).is_err());
+        assert!(open(&starter, true, |_| ()).is_err());
         let script = dir.path().join("x.sh");
         fs::write(&script, "").unwrap();
-        assert!(open(&script, false).is_err());
+        assert!(open(&script, false, |_| ()).is_err());
         let hidden = dir.path().join("notes.txt");
         fs::write(&hidden, "# hi\n[Desktop Entry]\nExec=false\n").unwrap();
-        assert!(open_can_start(&hidden) && open(&hidden, false).is_err());
+        assert!(open_can_start(&hidden) && open(&hidden, false, |_| ()).is_err());
         for (name, content, asks) in [
             ("photo.PNG", "\u{fffd}PNG", false),
             ("notes.md", "hi", false),
@@ -142,7 +252,7 @@ mod tests {
             assert_eq!(open_can_start(&file), asks, "{name}");
         }
         assert!(!open_can_start(dir.path()) && open_can_start(&dir.path().join("gone.txt")));
-        assert!(open(Path::new("relative.txt"), true).is_err());
-        assert!(open(&dir.path().join("none"), true).is_err());
+        assert!(open(Path::new("relative.txt"), true, |_| ()).is_err());
+        assert!(open(&dir.path().join("none"), true, |_| ()).is_err());
     }
 }

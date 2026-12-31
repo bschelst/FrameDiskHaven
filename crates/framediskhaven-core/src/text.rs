@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Turns raw file names and numbers in something safe to show.
 
 /// Names can hold any byte except `/` and NUL. Control and direction characters get replaced,

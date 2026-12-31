@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 extends Node
 ## Uses the app like a person would, without a screen. Starts with --selftest=/folder/we/may/change.
 
@@ -43,6 +44,14 @@ func _run() -> void:
 	await _test_pointer()
 	await _test_live()
 	_test_bad_input()
+	_test_places()
+	_test_start_folder()
+	_test_background()
+	_test_hands()
+	_test_fish()
+	await _test_open_blocks()
+	await _test_failed_start()
+	await _test_change_place()
 	_test_settings()
 	print("SELFTEST %s" % ("passed" if _failed == 0 else "FAILED: %d" % _failed))
 	get_tree().quit(1 if _failed else 0)
@@ -70,6 +79,10 @@ func _test_wall() -> void:
 	wall._flip("sound")
 	_check("a choice changes", main.settings.sound != before and main.sounds.enabled != before)
 	wall._flip("sound")
+	var shakes: bool = main.settings.vibration
+	wall._flip("vibration")
+	_check("vibration can be off", main.settings.vibration != shakes)
+	wall._flip("vibration")
 	await get_tree().process_frame
 
 
@@ -79,6 +92,10 @@ func _test_walking() -> void:
 	main._go_to(haven.find((home + "/docs/notes.txt").to_utf8_buffer()))
 	_check("a file opens its folder", _name(main.city.focus) == "docs")
 	_check("info shows the file", main.info_view.id >= 0 and main.info_view._name.text == "notes.txt")
+	var item: int = main.info_view.id
+	(main.info_view.find_child("Close", true, false) as Button).pressed.emit()
+	_check("the close button closes the card", main._selected_path.is_empty())
+	main._select(item)
 	var details := func(label: String) -> String:
 		var cells: Array[Node] = main.info_view._rows.get_children()
 		for n in range(0, cells.size(), 2):
@@ -212,6 +229,151 @@ func _test_bad_input() -> void:
 	_check("strange scan", not haven.start_scan("relative/path", false, -5, -5, false))
 
 
+func _test_places() -> void:
+	var lines := PackedStringArray([
+		"/dev/sda8 /home ext4 rw 0 0", "/dev/mmcblk0p1 /run/media/CARD ext4 rw 0 0", "/dev/sdb1 /run/media/me/My\\040Stick vfat rw 0 0",
+		"systemd-1 /mnt/nas autofs rw 0 0", "nas:/x /mnt/nas nfs rw 0 0", "broken", "",
+	])
+	_check("cards and sticks are found", Places.from_mounts(lines) == PackedStringArray(["/run/media/CARD", "/run/media/me/My Stick", "/mnt/nas"]))
+	_check("the real mounts can be read", Places.read_mounts().size() > 2)
+	_check("a nasty disk name is cleaned", Places.title("/mnt/a\nb\u202Ec") == "a?b?c" and Places.title("/mnt/" + "x".repeat(300)).length() <= Places.MAX_TITLE)
+	_check("places have a name", Places.title("/") == "Whole system" and Places.title(OS.get_environment("HOME")) == "Home" and Places.title("/run/media/me/My Stick") == "My Stick")
+	_check("the list has home and the system", Places.find("/usr").has("/") and Places.find("/usr").has("/usr"))
+
+
+func _test_start_folder() -> void:
+	main._go_start()
+	var inside: PackedInt64Array = main.haven.subfolders(0, 1)
+	main._enter(inside[0])
+	_check("start folder button works inside a folder", main.city.focus == inside[0] and not main.wrist_view._start.disabled)
+	main.wrist_view.go_start.emit()
+	_check("back at the start folder", main.city.focus == 0 and main.wrist_view._start.disabled)
+	main._go_back()
+	_check("back returns to where you were", main.city.focus == inside[0])
+	main._go_start()
+
+
+func _test_failed_start() -> void:
+	var view: InfoView = main.info_view
+	var bad := folder.path_join("docs/bad.sh")
+	var file := FileAccess.open(bad, FileAccess.WRITE)
+	file.store_string("#!/bin/sh\nexit 3\n")
+	file.close()
+	FileAccess.set_unix_permissions(bad, 0x1C0)
+	view.path = bad.to_utf8_buffer()
+	view._run_file()
+	_check("a program that fails is told", await _until(func() -> bool: return view._note.text.contains("error 3")))
+	DirAccess.remove_absolute(bad)
+
+
+func _test_change_place() -> void:
+	main.settings.root_path = folder
+	main._rescan()
+	main.settings.root_path = folder.path_join("videos")
+	main._rescan()
+	_check("another place during a scan starts by itself", await _until(func() -> bool:
+		return not main.haven.is_scanning() and main.haven.path_of(0).get_string_from_utf8() == folder.path_join("videos")))
+
+
+func _test_background() -> void:
+	main.harbour.run(false, false)
+	_check("moving lights can be off", not main.harbour._ships.visible and not main.harbour.is_processing())
+	main._set_asleep(true, false)
+	_check("the background stops when nobody looks", not main.harbour.is_processing())
+	main._set_asleep(false, false)
+	main._apply_settings()
+	_check("moving lights are on again", main.harbour._ships.visible and main.harbour.is_processing())
+
+
+func _test_fish() -> void:
+	var fish: Fish = main.harbour._fish
+	var clock := 0.0
+	var most := 0.0
+	var high := -INF
+	var far := 0.0
+	fish.jump()
+	for n in 72 * 20:
+		clock += 1.0 / 72.0
+		var before := fish._school.map(func(one: Fish.Swimmer) -> Vector3: return one.node.position)
+		fish.swim(1.0 / 72.0, clock, Vector3.UP)
+		for k in before.size():
+			var at: Vector3 = fish._school[k].node.position
+			most = maxf(most, at.distance_to(before[k]))
+			far = maxf(far, Vector2(at.x, at.z).length())
+			high = maxf(high, at.y - fish.sea_level - Fish.water_height(at, clock))
+	_check("fish swim without jerks", most > 0.005 and most < 0.12)
+	_check("a fish comes out of the water", high > 0.5 and high < 3.0)
+	_check("fish stay around you", far < 30.0)
+
+
+func _test_open_blocks() -> void:
+	var city: City = main.city
+	var haven: Node = main.haven
+	var home: String = haven.info(0).path
+	main._close_info()
+	main._enter(haven.find((home + "/pics").to_utf8_buffer()))
+	_check("folder is there", await _until(func() -> bool: return not city.is_entering()))
+	var id: int = haven.find((home + "/pics/dot.png").to_utf8_buffer())
+	var top := city.anchor_of(id)
+	var hit := city.touch(top, 0.014)
+	_check("a finger feels the block", hit.get("id", -1) == id)
+	_check("a finger in the air feels nothing", city.touch(top + Vector3.UP * 0.5, 0.014).is_empty())
+	_check("the lid can be taken", is_zero_approx(city.take_lid(hit)))
+	_check("the closed block is hidden", city._light_of(id) < 0.0)
+	city.pull_lid(id, 0.5)
+	_check("the lid follows the hand", is_equal_approx(city._open.amount, 0.5))
+	city.leave_lid(id, false)
+	_check("not far enough closes again", await _until(func() -> bool: return city._open == null))
+	_check("the block is back", city._light_of(id) >= 0.0)
+
+	var rig := XrRig.new()
+	rig.world = main.world
+	add_child(rig)
+	rig.pointer.city = city
+	rig.vibration = false
+	var opened: Array[Dictionary] = []
+	rig.opened.connect(func(one: Dictionary) -> void: opened.append(one))
+	rig._touch[rig.left] = hit
+	rig._on_button("grip_click", rig.left)
+	_check("grip on a block does not grab the world", not rig._grab[&"left"] and rig._lid.hand == rig.left)
+	rig._on_release("grip_click", rig.left)
+	_check("taking a block opens it", opened.size() == 1 and opened[0].id == id)
+	rig._on_button("grip_click", rig.left)
+	rig._lid.way = 0.0
+	rig.let_go()
+	_check("going to sleep is not a press", opened.size() == 1 and rig._lid.is_empty())
+	rig._touch[rig.left] = hit
+	rig._on_button("grip_click", rig.left)
+	city.forget_ids()
+	city._drop_open()
+	rig._on_release("grip_click", rig.left)
+	_check("a block that is gone opens nothing", opened.size() == 1)
+	rig._touch[rig.left] = {}
+	rig._on_button("grip_click", rig.left)
+	_check("grip in the air still grabs the world", rig._grab[&"left"])
+	rig._touch[rig.left] = hit
+	rig._on_button("trigger_click", rig.left)
+	rig._on_release("grip_click", rig.left)
+	_check("the world does not stick to the hand", not rig._grab[&"left"] and rig._lid.is_empty())
+	rig._on_button("grip_click", rig.left)
+	rig._on_button("trigger_click", rig.left)
+	rig._on_release("trigger_click", rig.left)
+	_check("the other button does not end it", not rig._lid.is_empty())
+	rig._lid.way = -0.06
+	rig._on_release("grip_click", rig.left)
+	_check("a hand that sinks still opens it", opened.size() == 2)
+	rig.queue_free()
+
+	main._select(id)
+	_check("open block shows the picture", await _until(func() -> bool: return city._open != null and city._open.amount > 0.99 and city._open._content_look.get_shader_parameter("has_picture") == 1.0))
+	var note: int = haven.find((home + "/docs/notes.txt").to_utf8_buffer())
+	main._go_to(note)
+	_check("an other block opens after it", await _until(func() -> bool: return city._open != null and city._open.id == note and city._open.amount > 0.99))
+	main._close_info()
+	_check("closing the card closes the block", await _until(func() -> bool: return city._open == null))
+	_check("a wrong block does nothing", city.take_lid({ "id": 5, "folder": -9, "index": 99 }) < 0.0)
+
+
 func _test_settings() -> void:
 	var file := FileAccess.open(Settings.FILE, FileAccess.WRITE)
 	file.store_string("[bookmarks\npaths = [\"2f")
@@ -221,3 +383,39 @@ func _test_settings() -> void:
 	var map := load("res://openxr_action_map.tres") as OpenXRActionMap
 	var frame := map.find_interaction_profile("/interaction_profiles/valve/frame_controller_valve")
 	_check("the Frame controllers are known", frame != null and frame.get_binding_count() > 20)
+
+
+func _test_hands() -> void:
+	var tips: Array[Vector3] = []
+	for is_left: bool in [true, false]:
+		var side := "left" if is_left else "right"
+		var hand := HandModel.new()
+		add_child(hand)
+		hand.setup(is_left)
+		_check("%s hand has all its fingers" % side, hand._bones.size() == 24)
+		var tip := hand._skeleton.find_bone("Index_Tip_L" if is_left else "Index_Tip_R")
+		var pointing := hand._skeleton.get_bone_global_pose(tip).origin
+		_check("%s finger points forward" % side, pointing.z < -0.15)
+		_check("%s hand rests when nothing happens" % side, not hand.update(0.1))
+		hand.feel(1.0, 1.0, true, true)
+		hand.update(5.0)
+		_check("%s finger bends with the trigger" % side, hand._skeleton.get_bone_global_pose(tip).origin.distance_to(pointing) > 0.05)
+		hand.feel(NAN, INF, false, false)
+		hand.update(5.0)
+		_check("%s hand survives strange numbers" % side, hand._skeleton.get_bone_global_pose(tip).origin.is_finite())
+		var grip := Transform3D(Basis(), Vector3(0.1, 1.0, -0.2))
+		hand.place(Transform3D(Basis(), Vector3(0.1, 1.05, -0.3)), grip, true)
+		tips.append(hand.fingertip)
+		hand.queue_free()
+	_check("the hands are each others mirror", (tips[0] * Vector3(-1.0, 1.0, 1.0)).distance_to(tips[1]) < 0.01)
+	var rig := XrRig.new()
+	rig.world = Node3D.new()
+	add_child(rig.world)
+	add_child(rig)
+	rig.set_dark_hands(true)
+	rig.update(0.1, false)
+	_check("both controllers have a hand", rig._hands.size() == 2)
+	rig.world.queue_free()
+	rig.queue_free()
+	# the headset is not on, so the camera of the window has to come back
+	main.desktop_rig.camera.make_current()

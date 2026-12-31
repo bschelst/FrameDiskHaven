@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Puts a fresh listing of one folder in an existing tree, for live updates.
 
 use std::collections::{BTreeSet, HashMap, HashSet};

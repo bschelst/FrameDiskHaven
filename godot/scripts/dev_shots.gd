@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 extends Node
 ## Takes pictures and frame times from fixed places, for reviews. Starts with --shot=/folder.
 
@@ -45,6 +46,12 @@ func _run() -> void:
 	main._toggle_wall()
 	rig.look(-0.35, 0.0)
 	await _shot("05-city-no-wall")
+	rig.look(0.33, -0.5)
+	await _shot("12-moon")
+	rig.look(-0.15, -0.5)
+	await _shot("13-water")
+	await _wait(60)
+	await _shot("14-water-later")
 	rig.look(-1.0, 0.0)
 	await _shot("07-look-down")
 	rig.look(-0.12, 2.6)

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 # Builds the native library and packs the app.
 # usage: scripts/build.sh [x86_64|arm64|all] [--no-pack]
 set -euo pipefail
@@ -40,7 +41,11 @@ pack() {
   mkdir -p "$out/licenses"
   cp godot/fonts/OFL.txt "$out/licenses/font-Saira-OFL.txt"
   cp godot/fonts/OFL-IBMPlexMono.txt "$out/licenses/"
+  cp godot/hands/LICENSE.txt "$out/licenses/hands-CC0.txt"
+  cp godot/ship/LICENSE.txt "$out/licenses/ship-CC0.txt"
+  cp godot/fish/LICENSE.txt "$out/licenses/fish-CC0.txt"
   cp godot/addons/godotopenxrvendors/licenses/* "$out/licenses/"
+  python3 scripts/rust_licenses.py "$out/licenses/Rust.txt"
   "$godot" --headless --script "$root/scripts/engine_license.gd" -- "$root/$out/licenses/Godot.txt" > /dev/null 2>&1
   [ -s "$out/licenses/Godot.txt" ] || { echo "the engine license is missing" >&2; exit 1; }
   tar -C dist -czf "dist/$name.tar.gz" "$name"

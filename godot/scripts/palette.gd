@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name Palette
 extends RefCounted
 ## All colours at one place. Amber is the brand, ice is only for what you point at or select.

@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 extends Node3D
 ## Starts in VR when there is a headset, else on the screen, and ties the parts together.
 
@@ -11,6 +12,7 @@ var settings := Settings.new()
 var world := Node3D.new()
 var city := City.new()
 var sounds := Sounds.new()
+var harbour := Harbour.new()
 var wall := Panel3D.new()
 var info := Panel3D.new()
 var wrist := Panel3D.new()
@@ -28,6 +30,7 @@ var _selected_path := PackedByteArray()
 var _back: Array[PackedByteArray] = []
 var _since_poll := 0.0
 var _asleep := false
+var _scan_next := false
 var _covered := false
 var _unseen := false
 var _away := false
@@ -78,21 +81,16 @@ func _read_args() -> void:
 
 
 func _make_surroundings() -> void:
-	var sky_material := ShaderMaterial.new()
-	sky_material.shader = preload("res://shaders/sky.gdshader")
-	var sky := Sky.new()
-	sky.sky_material = sky_material
-	sky.radiance_size = Sky.RADIANCE_SIZE_32
-	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	var environment := Environment.new()
-	environment.background_mode = Environment.BG_SKY
-	environment.sky = sky
+	# the sky is a mesh in harbour.gd: a real Sky draws its reflections again each time something moves
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Palette.VOID
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	var node := WorldEnvironment.new()
 	node.environment = environment
 	add_child(node)
-	add_child(_make_stars())
+	add_child(harbour)
 	var deck := MeshInstance3D.new()
 	var plate := PlaneMesh.new()
 	plate.size = Vector2(2.0, 2.0)
@@ -103,32 +101,6 @@ func _make_surroundings() -> void:
 	deck.material_override = material
 	deck.scale = Vector3(0.85, 1.0, 0.85)
 	add_child(deck)
-
-
-func _make_stars() -> MultiMeshInstance3D:
-	var dot := QuadMesh.new()
-	dot.size = Vector2(0.16, 0.16)
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.vertex_color_use_as_albedo = true
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var stars := MultiMesh.new()
-	stars.transform_format = MultiMesh.TRANSFORM_3D
-	stars.use_colors = true
-	stars.mesh = dot
-	stars.instance_count = 500
-	var dice := RandomNumberGenerator.new()
-	dice.seed = 7
-	for n in stars.instance_count:
-		var way := Vector3(dice.randfn(), dice.randfn(), dice.randfn() + 0.001).normalized()
-		var up := Vector3.RIGHT if absf(way.y) > 0.95 else Vector3.UP
-		var place := Transform3D(Basis.looking_at(way, up).scaled(Vector3.ONE * dice.randf_range(0.5, 1.5)), way * 95.0)
-		stars.set_instance_transform(n, place)
-		stars.set_instance_color(n, Color("cfe0dd") * dice.randf_range(0.2, 0.9))
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = stars
-	node.material_override = material
-	return node
 
 
 func _make_panels() -> void:
@@ -164,7 +136,8 @@ func _start_xr() -> bool:
 	add_child(xr_rig)
 	_pointer = xr_rig.pointer
 	xr_rig.left.add_child(wrist)
-	wrist.position = Vector3(0.0, 0.10, 0.02)
+	# above the thumb, else the hand sticks through it
+	wrist.position = Vector3(0.0, 0.17, 0.0)
 	wrist.rotation = Vector3(deg_to_rad(-35.0), 0.0, 0.0)
 	# the headset gives the rhythm, vsync on the window would only slow us down
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -183,6 +156,10 @@ func _start_xr() -> bool:
 	xr_rig.go_up.connect(_go_up)
 	xr_rig.toggle_wall.connect(_toggle_wall)
 	xr_rig.reset_view.connect(_reset_view)
+	xr_rig.touched.connect(_on_touched)
+	city.entered.connect(func(_id: int) -> void: xr_rig.forget())
+	xr_rig.opened.connect(_on_selected)
+	xr_rig.closed_by_hand.connect(_close_info)
 	return true
 
 
@@ -195,6 +172,7 @@ func _start_desktop() -> void:
 	wrist.scale = Vector3.ONE * 1.6
 	desktop_rig.go_up.connect(_go_up)
 	desktop_rig.go_back.connect(_go_back)
+	desktop_rig.go_start.connect(_go_start)
 	desktop_rig.toggle_wall.connect(_toggle_wall)
 	desktop_rig.reset_view.connect(_reset_view)
 	desktop_rig.typed.connect(_on_typed)
@@ -211,11 +189,14 @@ func _connect_all() -> void:
 	haven.ranking_ready.connect(func(_k: int, _i: PackedInt64Array) -> void: wall.redraw())
 	haven.classes_ready.connect(func(_s: PackedInt64Array, _f: PackedInt64Array) -> void: wall.redraw())
 	haven.search_ready.connect(func(_i: PackedInt64Array) -> void: wall.redraw())
-	haven.preview_ready.connect(func(_i: int, _t: String, _p: Image, _e: String) -> void: info.redraw())
+	haven.preview_ready.connect(func(id: int, _t: String, picture: Image, _e: String) -> void:
+		info.redraw()
+		city.show_picture(id, picture))
 	haven.details_ready.connect(func(_i: int, _l: PackedStringArray, _v: PackedStringArray, _a: bool, _b: bool, _c: bool) -> void: info.redraw())
 	info_view.changed.connect(info.redraw)
 	info_view.enter_folder.connect(_enter)
 	info_view.view_file.connect(_view_file)
+	info_view.closed.connect(_close_info)
 	viewer_view.changed.connect(viewer.redraw)
 	viewer_view.closed.connect(_close_viewer)
 	wall_view.go_to.connect(_go_to)
@@ -223,10 +204,11 @@ func _connect_all() -> void:
 	wall_view.lit.connect(city.light_up)
 	wall_view.save_here.connect(_toggle_bookmark)
 	wall_view.rescan.connect(_rescan)
-	wall_view.cancel_scan.connect(haven.cancel_scan)
+	wall_view.cancel_scan.connect(_stop_scan)
 	wall_view.settings_changed.connect(_apply_settings)
 	wrist_view.go_up.connect(_go_up)
 	wrist_view.go_back.connect(_go_back)
+	wrist_view.go_start.connect(_go_start)
 	wrist_view.toggle_wall.connect(_toggle_wall)
 	wrist_view.reset_view.connect(_reset_view)
 	wrist_view.bookmark.connect(_toggle_bookmark)
@@ -237,6 +219,8 @@ func _process(delta: float) -> void:
 	if _since_poll >= (1.0 if _asleep else POLL_SECONDS):
 		_since_poll = 0.0
 		haven.poll()
+		if _scan_next and not haven.is_scanning():
+			_scan(false)
 	if _asleep:
 		return
 	if xr_rig:
@@ -273,8 +257,11 @@ func _set_refresh_rate() -> void:
 
 func _apply_settings() -> void:
 	sounds.enabled = settings.sound
+	harbour.run(settings.moving_lights, _asleep)
 	if xr_rig:
 		xr_rig.use_vignette = settings.vignette
+		xr_rig.set_dark_hands(settings.dark_hands)
+		xr_rig.vibration = settings.vibration
 		_set_refresh_rate()
 	elif settings.battery_saver:
 		Engine.max_fps = 30
@@ -303,8 +290,10 @@ func _set_asleep(asleep: bool, hidden: bool) -> void:
 	if asleep == _asleep:
 		return
 	_asleep = asleep
-	xr_rig.let_go()
-	_set_refresh_rate()
+	harbour.run(settings.moving_lights, asleep)
+	if xr_rig:
+		xr_rig.let_go()
+		_set_refresh_rate()
 
 
 func _on_session_end() -> void:
@@ -321,11 +310,14 @@ func _notification(what: int) -> void:
 
 
 func _scan(use_index: bool) -> void:
+	_scan_next = false
 	var root: String = _args.get("path", settings.root_path)
 	if haven.start_scan(root, settings.cross_mounts, settings.threads, NODE_LIMIT, use_index):
 		_say("Reading %s" % root)
 	elif haven.is_scanning():
-		_say("Stopping the old scan, press again in a moment")
+		# the old one needs a moment to stop, _process starts the new one after that
+		_say("Stopping the old scan")
+		_scan_next = true
 		haven.cancel_scan()
 	else:
 		_say("Cannot scan %s" % root)
@@ -335,6 +327,11 @@ func _rescan() -> void:
 	# a place that was picked in the settings wins from the command line
 	_args.erase("path")
 	_scan(false)
+
+
+func _stop_scan() -> void:
+	_scan_next = false
+	haven.cancel_scan()
 
 
 func _say(text: String) -> void:
@@ -360,7 +357,7 @@ func _on_tree(finished: bool, live: bool) -> void:
 	var selected: int = haven.find(_selected_path) if not _selected_path.is_empty() else -1
 	if selected >= 0 and info.visible:
 		# also with the viewer open: the card may never keep a number from the old tree
-		city.select(selected)
+		city.select(selected, true)
 		info_view.renew(selected)
 	else:
 		info.set_open(false)
@@ -383,7 +380,7 @@ func _show(id: int, animate: bool, live: bool = false) -> void:
 	city.show_folder(id, animate and settings.smooth_flight)
 	_focus_path = haven.path_of(id)
 	haven.watch(city.shown_folders())
-	wrist_view.show_folder(haven.info(id), settings.bookmarks.has(_focus_path))
+	wrist_view.show_folder(haven.info(id), settings.bookmarks.has(_focus_path), id == 0)
 	wrist.redraw()
 	wall_view.set_focus_folder(id, live)
 	wall.redraw()
@@ -403,6 +400,12 @@ func _enter(id: int, remember: bool = true) -> void:
 
 func _go_up() -> void:
 	_enter(haven.parent_of(city.focus))
+
+
+## The folder where the scan started, that is always the first one.
+func _go_start() -> void:
+	if haven.has_tree():
+		_enter(0)
 
 
 func _go_back() -> void:
@@ -428,6 +431,13 @@ func _on_hovered(hit: Dictionary) -> void:
 		sounds.play(&"point", hit.point)
 		if xr_rig:
 			xr_rig.buzz(0.15)
+
+
+## A finger on a block. The rig gives the buzz itself, in the right hand.
+func _on_touched(hit: Dictionary) -> void:
+	city.hover(hit)
+	if not hit.is_empty():
+		sounds.play(&"point", hit.point)
 
 
 func _on_selected(hit: Dictionary) -> void:
@@ -499,7 +509,7 @@ func _reset_view() -> void:
 
 func _toggle_bookmark() -> void:
 	settings.toggle_bookmark(_focus_path)
-	wrist_view.show_folder(haven.info(city.focus), settings.bookmarks.has(_focus_path))
+	wrist_view.show_folder(haven.info(city.focus), settings.bookmarks.has(_focus_path), city.focus == 0)
 	wrist.redraw()
 	wall_view.refresh()
 	wall.redraw()

@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name Settings
 extends RefCounted
 ## Choices and bookmarks. The file can be edited by hand, so every value is checked on load.
@@ -12,6 +13,9 @@ var battery_saver := false
 var smooth_flight := true
 var vignette := true
 var sound := true
+var moving_lights := true
+var dark_hands := false
+var vibration := true
 var bookmarks: Array[PackedByteArray] = []
 
 
@@ -34,6 +38,9 @@ func load_file() -> void:
 	smooth_flight = _flag(file, "view", "smooth_flight", smooth_flight)
 	vignette = _flag(file, "view", "vignette", vignette)
 	sound = _flag(file, "view", "sound", sound)
+	moving_lights = _flag(file, "view", "moving_lights", moving_lights)
+	dark_hands = _flag(file, "view", "dark_hands", dark_hands)
+	vibration = _flag(file, "view", "vibration", vibration)
 	var list: Variant = file.get_value("bookmarks", "paths", [])
 	if list is Array:
 		for item: Variant in (list as Array).slice(0, MAX_BOOKMARKS):
@@ -50,6 +57,9 @@ func save_file() -> void:
 	file.set_value("view", "smooth_flight", smooth_flight)
 	file.set_value("view", "vignette", vignette)
 	file.set_value("view", "sound", sound)
+	file.set_value("view", "moving_lights", moving_lights)
+	file.set_value("view", "dark_hands", dark_hands)
+	file.set_value("view", "vibration", vibration)
 	file.set_value("bookmarks", "paths", bookmarks.map(func(b: PackedByteArray) -> String: return b.hex_encode()))
 	var problem := file.save(FILE)
 	if problem != OK:

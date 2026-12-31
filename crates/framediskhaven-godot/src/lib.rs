@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Thin bridge between Godot and the two Rust crates.
 
 // The entry point below needs it. The other files here deny it again.

@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name WallView
 extends Control
 ## The big wall: rankings, types, search, bookmarks and settings.
@@ -322,12 +323,16 @@ func _fill_options() -> void:
 	var places := HFlowContainer.new()
 	places.add_theme_constant_override("h_separation", 8)
 	places.add_theme_constant_override("v_separation", 8)
-	for place in _find_places():
-		var made := UiKit.button(place, 24, _choose_root.bind(place))
+	for place in Places.find(settings.root_path):
+		var made := UiKit.button(Places.title(place), 24, _choose_root.bind(place))
 		made.toggle_mode = true
 		made.set_pressed_no_signal(place == settings.root_path)
 		places.add_child(made)
 	_options.add_child(places)
+	var note := Places.visible_text(settings.root_path)
+	if not settings.cross_mounts:
+		note += "   (other disks inside it are skipped)"
+	_options.add_child(UiKit.text(note, 24, Palette.DIM))
 	_options.add_child(UiKit.text("Choices", 27, Palette.BRAND, true))
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -337,6 +342,9 @@ func _fill_options() -> void:
 	_add_choice(grid, "Fly into folders", "smooth_flight")
 	_add_choice(grid, "Dark edges while moving", "vignette")
 	_add_choice(grid, "Sound", "sound")
+	_add_choice(grid, "Moving background", "moving_lights")
+	_add_choice(grid, "Dark skin on hands", "dark_hands")
+	_add_choice(grid, "Controller vibration", "vibration")
 	_add_choice(grid, "Enter other disks", "cross_mounts")
 	_options.add_child(grid)
 	var row := HBoxContainer.new()
@@ -360,6 +368,9 @@ func _flip(field: String) -> void:
 	settings.save_file()
 	settings_changed.emit()
 	_fill_options.call_deferred()
+	if field == "cross_mounts":
+		# this one changes what is counted
+		rescan.emit()
 
 
 func _choose_root(place: String) -> void:
@@ -367,25 +378,3 @@ func _choose_root(place: String) -> void:
 	settings.save_file()
 	_fill_options.call_deferred()
 	rescan.emit()
-
-
-## Home, the whole system and everything that is mounted like an SD card or USB disk.
-func _find_places() -> PackedStringArray:
-	var places := PackedStringArray([OS.get_environment("HOME"), "/"])
-	if not places.has(settings.root_path):
-		places.append(settings.root_path)
-	for base: String in ["/run/media", "/media", "/mnt"]:
-		for first in _folders_in(base):
-			var path := base.path_join(first)
-			var deeper := _folders_in(path) if base != "/mnt" else PackedStringArray()
-			if deeper.is_empty() or deeper.size() > 6:
-				places.append(path)
-			for second in deeper if deeper.size() <= 6 else PackedStringArray():
-				places.append(path.path_join(second))
-	return places.slice(0, 9)
-
-
-## Empty when it is not there or closed for us, without an error in the log.
-func _folders_in(path: String) -> PackedStringArray:
-	var folder := DirAccess.open(path)
-	return folder.get_directories() if folder else PackedStringArray()

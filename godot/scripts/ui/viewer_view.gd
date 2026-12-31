@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name ViewerView
 extends Control
 ## Shows what is in a file: text and bytes per page, pictures as a whole. Reads only.

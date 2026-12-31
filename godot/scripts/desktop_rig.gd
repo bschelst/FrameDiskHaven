@@ -1,9 +1,11 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name DesktopRig
 extends Node3D
 ## Mouse and keyboard, for a normal screen. Uses the same world, panels and pointer as VR.
 
 signal go_up
 signal go_back
+signal go_start
 signal toggle_wall
 signal reset_view
 signal typed(event: InputEventKey)
@@ -103,6 +105,8 @@ func _on_key(event: InputEventKey) -> void:
 				go_up.emit()
 			KEY_B:
 				go_back.emit()
+			KEY_HOME:
+				go_start.emit()
 			KEY_R:
 				reset_view.emit()
 			KEY_ESCAPE:

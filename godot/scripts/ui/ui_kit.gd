@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name UiKit
 extends RefCounted
 ## Shared look of the panels: flat, thin lines, big letters.
@@ -66,6 +67,8 @@ static func button(content: String, font_size: int, action: Callable) -> Button:
 	made.add_theme_color_override("font_pressed_color", Palette.VOID)
 	made.add_theme_color_override("font_hover_pressed_color", Palette.VOID)
 	made.add_theme_stylebox_override("normal", flat(Color(1, 1, 1, 0.03), Palette.LINE))
+	made.add_theme_color_override("font_disabled_color", Color(Palette.DIM, 0.5))
+	made.add_theme_stylebox_override("disabled", flat(Color(1, 1, 1, 0.0), Color(Palette.LINE, 0.5)))
 	made.add_theme_stylebox_override("hover", flat(Palette.ACCENT, Palette.ACCENT))
 	made.add_theme_stylebox_override("pressed", flat(Palette.BRAND, Palette.BRAND))
 	made.add_theme_stylebox_override("hover_pressed", flat(Palette.ACCENT, Palette.ACCENT))

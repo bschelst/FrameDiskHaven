@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Prints the same totals and rankings as the app, to compare with `du` and to measure.
 
 use std::path::PathBuf;

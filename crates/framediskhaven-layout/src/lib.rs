@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Turns sizes in places. Pure math in metres: the same input gives always the same city.
 
 use std::f32::consts::{PI, TAU};
@@ -158,6 +159,25 @@ pub fn pick(towers: &[Tower], origin: [f32; 3], dir: [f32; 3]) -> Option<(usize,
         .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
+/// The tower closest to a point, when that is not further than `reach`. For a hand that touches them.
+pub fn touch(towers: &[Tower], point: [f32; 3], reach: f32) -> Option<usize> {
+    if !point.iter().all(|v| v.is_finite()) || reach.is_nan() {
+        return None;
+    }
+    let outside = |value: f32, middle: f32, half: f32| ((value - middle).abs() - half).max(0.0);
+    towers
+        .iter()
+        .enumerate()
+        .map(|(n, t)| {
+            let (half, tall) = (t.width * 0.5, t.height * 0.5);
+            let away = outside(point[0], t.x, half).hypot(outside(point[2], t.z, half));
+            (n, away.hypot(outside(point[1], tall, tall)))
+        })
+        .filter(|(_, away)| *away <= reach)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(n, _)| n)
+}
+
 fn hit_box(origin: [f32; 3], dir: [f32; 3], low: [f32; 3], high: [f32; 3]) -> Option<f32> {
     let (mut near, mut far) = (0.0f32, f32::INFINITY);
     for axis in 0..3 {
@@ -207,6 +227,18 @@ mod tests {
             }
         }
         assert!(ring(&[], &p).is_empty());
+    }
+
+    #[test]
+    fn a_hand_finds_the_nearest_tower() {
+        let tower = |x: f32| Tower { x, z: 0.0, width: 0.1, height: 0.5 };
+        let list = [tower(0.0), tower(0.3)];
+        assert_eq!(touch(&list, [0.0, 0.2, 0.0], 0.02), Some(0));
+        assert_eq!(touch(&list, [0.24, 0.2, 0.0], 0.02), Some(1));
+        assert_eq!(touch(&list, [0.3, 0.51, 0.0], 0.02), Some(1));
+        assert_eq!(touch(&list, [0.15, 0.2, 0.0], 0.02), None);
+        assert_eq!(touch(&list, [f32::NAN, 0.0, 0.0], 1.0), None);
+        assert_eq!(touch(&list, [0.0; 3], f32::NAN), None);
     }
 
     #[test]

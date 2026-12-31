@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name Sounds
 extends Node3D
 ## Short tones, made at the start. No sound files needed.

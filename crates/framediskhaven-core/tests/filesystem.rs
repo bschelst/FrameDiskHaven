@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Scans real folders in a temp dir and compares with `du`.
 
 #![allow(clippy::unwrap_used)]

@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! What eats the disk. Everything here only reads the tree.
 
 use std::cmp::Reverse;

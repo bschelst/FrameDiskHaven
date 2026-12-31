@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 # Runs the app on a virtual screen, saves pictures and prints frame times.
 # usage: scripts/shots.sh OUTPUT_FOLDER [FOLDER_TO_SCAN]
 set -euo pipefail

@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]

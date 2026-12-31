@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Small previews. Decoding strange images is the riskiest thing this app does, so it has hard limits.
 
 use std::fs::{File, OpenOptions};

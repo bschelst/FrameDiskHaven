@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! The tree: one flat list of nodes plus one list of name bytes.
 
 use std::ffi::OsStr;

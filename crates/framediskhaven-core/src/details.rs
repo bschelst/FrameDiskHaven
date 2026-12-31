@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Everything the system can tell about one file, for the card you get when you select it.
 
 use std::fs::{self, Metadata};

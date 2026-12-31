@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Tells which of the open folders changed. Costs nothing while nothing happens.
 
 use std::collections::BTreeSet;

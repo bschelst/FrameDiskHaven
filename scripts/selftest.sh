@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 # Makes a small folder and lets the app test itself on it, without a screen.
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! File type classes. To add an extension, put it in the table below.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

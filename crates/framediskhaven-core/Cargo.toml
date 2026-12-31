@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 [package]
 name = "framediskhaven-core"
 version.workspace = true

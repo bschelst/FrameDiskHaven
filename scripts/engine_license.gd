@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 # Writes the license of the engine and of everything inside it. The package must have that with it.
 extends SceneTree
 

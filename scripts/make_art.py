@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 """Draws the logo, the icon and the Steam library pictures into assets/.
 
 The icon goes to godot/icon.svg too, so change it here and not there.
@@ -143,7 +144,7 @@ def ground(scene):
 def save(name, width, height, body, background=True, sizes=None):
     back = f'<rect width="{width}" height="{height}" fill="{VOID}"/>' if background else ""
     svg = OUT / f"{name}.svg"
-    svg.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">{back}{body}</svg>\n')
+    svg.write_text(f'<!-- Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">{back}{body}</svg>\n')
     for w in sizes or [width]:
         png = OUT / (f"{name}-{w}.png" if sizes else f"{name}.png")
         subprocess.run(["rsvg-convert", "-w", str(w), str(svg), "-o", str(png)], check=True)

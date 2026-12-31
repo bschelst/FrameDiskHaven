@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name XrRig
 extends XROrigin3D
 ## Head and hands. Moving means that the world moves, your play space stays where it is.
@@ -5,11 +6,23 @@ extends XROrigin3D
 signal go_up
 signal toggle_wall
 signal reset_view
+## A hand is on this block now, or on none.
+signal touched(hit: Dictionary)
+signal opened(hit: Dictionary)
+signal closed_by_hand
 
 const MIN_SCALE := 0.12
 const MAX_SCALE := 14.0
 const SPEED := 2.2
 const GRAB := 1.3
+## How close the hand must be to feel a block, and to take it. A closing hand never does that precise.
+## All in metres of your room.
+const TOUCH := 0.018
+const TAKE := 0.045
+## So far you move your hand to open a lid completely. Just taking it opens it half.
+const PULL := 0.08
+const HALF_SECONDS := 0.25
+const PULL_MORE := 0.03
 
 var world: Node3D
 var pointer := Pointer.new()
@@ -17,7 +30,10 @@ var camera := XRCamera3D.new()
 var left := XRController3D.new()
 var right := XRController3D.new()
 var use_vignette := true
+var vibration := true
 
+var _hands: Dictionary[XRController3D, HandModel] = {}
+var _grips: Dictionary[XRController3D, XRController3D] = {}
 var _vignette := MeshInstance3D.new()
 var _vignette_material := ShaderMaterial.new()
 var _dark := 0.0
@@ -25,6 +41,10 @@ var _grab: Dictionary[StringName, bool] = { &"left": false, &"right": false }
 var _last_left := Vector3.ZERO
 var _last_right := Vector3.ZERO
 var _turned := false
+var _touch: Dictionary[XRController3D, Dictionary] = {}
+## The lid that a hand holds: hand, hit, height where it began, how far open then, time.
+var _lid := {}
+var _clicks := 0
 var _since_wheel := 0.0
 
 
@@ -38,7 +58,7 @@ func _ready() -> void:
 		hand.pose = &"aim"
 		hand.show_when_tracked = true
 		add_child(hand)
-		hand.add_child(_make_hand())
+		_add_hand(hand)
 		hand.button_pressed.connect(_on_button.bind(hand))
 		hand.button_released.connect(_on_release.bind(hand))
 	right.add_child(pointer)
@@ -53,54 +73,157 @@ func _ready() -> void:
 	camera.add_child(_vignette)
 
 
-## A simple wand: a grip with a ring. Fits any controller.
-func _make_hand() -> Node3D:
-	var hand := Node3D.new()
-	var dark := StandardMaterial3D.new()
-	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dark.albedo_color = Color("1b2b2d")
-	var bright := dark.duplicate() as StandardMaterial3D
-	bright.albedo_color = Palette.BRAND
-	var grip := CylinderMesh.new()
-	grip.top_radius = 0.011
-	grip.bottom_radius = 0.016
-	grip.height = 0.10
-	grip.radial_segments = 8
-	var body := MeshInstance3D.new()
-	body.mesh = grip
-	body.material_override = dark
-	body.position = Vector3(0.0, -0.02, 0.05)
-	body.rotation.x = deg_to_rad(-60.0)
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.017
-	torus.outer_radius = 0.020
-	torus.rings = 20
-	torus.ring_segments = 6
-	var ring := MeshInstance3D.new()
-	ring.mesh = torus
-	ring.material_override = bright
-	ring.rotation.x = PI * 0.5
-	hand.add_child(body)
-	hand.add_child(ring)
-	return hand
+## The controller node follows where you aim. A second one tells where the hand really is.
+func _add_hand(hand: XRController3D) -> void:
+	var grip := XRController3D.new()
+	grip.tracker = hand.tracker
+	grip.pose = &"grip"
+	add_child(grip)
+	_grips[hand] = grip
+	var model := HandModel.new()
+	hand.add_child(model)
+	model.setup(hand == left)
+	_hands[hand] = model
+
+
+func set_dark_hands(dark: bool) -> void:
+	for model: HandModel in _hands.values():
+		model.set_dark(dark)
+
+
+func _update_hands(delta: float) -> void:
+	for hand in _hands:
+		if not hand.get_is_active():
+			continue
+		var model := _hands[hand]
+		var grip := _grips[hand]
+		model.place(hand.transform, grip.transform, grip.get_has_tracking_data())
+		var thumb_down := hand.is_button_pressed(&"primary_touch") or hand.is_button_pressed(&"ax_touch") or hand.is_button_pressed(&"by_touch")
+		model.feel(hand.get_float(&"trigger"), hand.get_float(&"grip"), hand.is_button_pressed(&"trigger_touch"), thumb_down)
+		model.update(delta)
+		if hand == right:
+			pointer.line_start = model.fingertip
 
 
 ## After the Steam menu or when the headset was off. Else the world jumps to where your hand is now.
 func let_go() -> void:
 	_grab[&"left"] = false
 	_grab[&"right"] = false
+	_leave_lid(true)
 	_last_left = left.global_position
 	_last_right = right.global_position
 	pointer.cancel()
 
 
 func update(delta: float, entering: bool) -> void:
-	pointer.active = right.get_is_active()
+	_update_hands(delta)
+	_update_touch(delta, entering)
+	pointer.active = right.get_is_active() and not _is_busy(right)
 	var moving := _update_grab()
 	if not (_grab[&"left"] or _grab[&"right"]):
 		moving = _update_sticks(delta) or moving
 	pointer.update()
 	_update_vignette(moving or entering, delta)
+
+
+func _is_busy(hand: XRController3D) -> bool:
+	return _lid.get("hand") == hand or not _touch.get(hand, {}).is_empty()
+
+
+func _tip_of(hand: XRController3D) -> Vector3:
+	return hand.global_transform * _hands[hand].fingertip
+
+
+## The fingertip first, that is the most precise. Then the middle of the fingers, then the palm.
+func _feel_block(hand: XRController3D, reach: float) -> Dictionary:
+	var model := _hands[hand]
+	for spot: Vector3 in [model.fingertip, model.fingertip.lerp(model.palm, 0.5), model.palm]:
+		var hit := pointer.city.touch(hand.global_transform * spot, reach)
+		if not hit.is_empty():
+			return hit
+	return {}
+
+
+func _update_touch(delta: float, entering: bool) -> void:
+	if not _lid.is_empty():
+		_pull_lid(delta)
+	for hand in _hands:
+		var hit := {}
+		if _lid.get("hand") == hand:
+			continue
+		if hand.get_is_active() and not entering and not _grab[&"left" if hand == left else &"right"]:
+			hit = _feel_block(hand, TOUCH)
+		var before: int = _touch.get(hand, {}).get("id", -1)
+		_touch[hand] = hit
+		if hit.get("id", -1) != before:
+			touched.emit(hit)
+			if not hit.is_empty():
+				buzz(0.25, hand)
+
+
+## Gives false when there is nothing to open here, then the button does its normal work.
+func _take_lid(hand: XRController3D, button: String) -> bool:
+	if not _lid.is_empty():
+		return _lid.hand == hand
+	# this hand holds the world, or is busy with a button on a panel
+	if _grab[&"left" if hand == left else &"right"] or (hand == right and pointer.on_panel()):
+		return false
+	var hit: Dictionary = _touch.get(hand, {})
+	if hit.is_empty() and hand.get_is_active():
+		hit = _feel_block(hand, TAKE)
+	if hit.is_empty():
+		return false
+	var amount: float = pointer.city.take_lid(hit)
+	if amount < 0.0:
+		return false
+	_lid = { "hand": hand, "button": button, "hit": hit, "from": _tip_of(hand).y, "amount": amount, "start": amount, "time": 0.0, "way": 0.0 }
+	_clicks = roundi(amount * 10.0)
+	buzz(0.4, hand)
+	return true
+
+
+func _pull_lid(delta: float) -> void:
+	var hand: XRController3D = _lid.hand
+	if not hand.get_is_active():
+		_leave_lid(true)
+		return
+	_lid.time += delta
+	_lid.way = _tip_of(hand).y - _lid.from
+	# taking it is enough to make it open, the hand does the rest
+	var begin := maxf(_lid.start, 0.5 * minf(_lid.time / HALF_SECONDS, 1.0))
+	_lid.amount = clampf(begin + _lid.way / PULL, 0.0, 1.0)
+	pointer.city.pull_lid(_lid.hit.id, _lid.amount)
+	# you feel the hinge
+	var click := roundi(_lid.amount * 10.0)
+	if click != _clicks:
+		_clicks = click
+		buzz(0.18, hand)
+
+
+## Other folder or new numbers: what the hands knew means nothing now.
+func forget() -> void:
+	_lid = {}
+	_touch.clear()
+
+
+## Cancelled is when you did not let go yourself. Then it goes back like it was.
+func _leave_lid(cancelled: bool = false) -> void:
+	if _lid.is_empty():
+		return
+	var held := _lid
+	_lid = {}
+	var was_open: bool = held.start > 0.5
+	if cancelled:
+		pointer.city.leave_lid(held.hit.id, was_open)
+		return
+	# an open one closes when you take it again, unless you pulled it up
+	var open: bool = not was_open or held.way > PULL_MORE
+	if not pointer.city.leave_lid(held.hit.id, open):
+		return
+	if open:
+		opened.emit(held.hit)
+	elif was_open:
+		closed_by_hand.emit()
 
 
 func _update_grab() -> bool:
@@ -190,11 +313,14 @@ func _update_vignette(moving: bool, delta: float) -> void:
 	_vignette_material.set_shader_parameter("amount", _dark)
 
 
-func buzz(strength: float) -> void:
-	right.trigger_haptic_pulse(&"haptic", 0.0, strength, 0.02, 0.0)
+func buzz(strength: float, hand: XRController3D = right) -> void:
+	if vibration:
+		hand.trigger_haptic_pulse(&"haptic", 0.0, strength, 0.02, 0.0)
 
 
 func _on_button(button: String, hand: XRController3D) -> void:
+	if button in ["grip_click", "trigger_click"] and _take_lid(hand, button):
+		return
 	match button:
 		"grip_click":
 			_grab[&"left" if hand == left else &"right"] = true
@@ -211,6 +337,10 @@ func _on_button(button: String, hand: XRController3D) -> void:
 
 
 func _on_release(button: String, hand: XRController3D) -> void:
+	if button in ["grip_click", "trigger_click"] and _lid.get("hand") == hand:
+		if button == _lid.button:
+			_leave_lid()
+		return
 	if button == "grip_click":
 		_grab[&"left" if hand == left else &"right"] = false
 	elif button == "trigger_click" and hand == right:

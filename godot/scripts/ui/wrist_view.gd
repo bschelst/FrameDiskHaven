@@ -1,9 +1,11 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name WristView
 extends Control
 ## Small panel on the left hand (or in the corner on the desktop).
 
 signal go_up
 signal go_back
+signal go_start
 signal toggle_wall
 signal reset_view
 signal bookmark
@@ -12,6 +14,7 @@ var _name: Label
 var _size: Label
 var _scan: Label
 var _save: Button
+var _start: Button
 
 
 func _ready() -> void:
@@ -33,7 +36,9 @@ func _ready() -> void:
 	grid.add_theme_constant_override("v_separation", 8)
 	body.add_child(grid)
 	_save = UiKit.button("Bookmark", 26, func() -> void: bookmark.emit())
+	_start = UiKit.button("Start folder", 26, func() -> void: go_start.emit())
 	var buttons: Array[Button] = [
+		_start,
 		UiKit.button("Parent", 26, func() -> void: go_up.emit()),
 		UiKit.button("Back", 26, func() -> void: go_back.emit()),
 		UiKit.button("Wall", 26, func() -> void: toggle_wall.emit()),
@@ -46,9 +51,10 @@ func _ready() -> void:
 		grid.add_child(made)
 
 
-func show_folder(info: Dictionary, saved: bool) -> void:
+func show_folder(info: Dictionary, saved: bool, at_start: bool) -> void:
 	_name.text = info.get("name", "")
 	_size.text = info.get("size_text", "")
+	_start.disabled = at_start
 	_save.text = "Bookmarked" if saved else "Bookmark"
 
 

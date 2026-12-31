@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! The one class that Godot sees. Godot only gets ids and packed arrays. An id that is not known
 //! gives an empty answer.
 
@@ -20,7 +21,7 @@ use framediskhaven_core::scan::Options;
 use framediskhaven_core::text::{date, display_name, human_size};
 use framediskhaven_core::watch::FolderWatcher;
 use framediskhaven_core::{FileClass, NodeId, Tree};
-use framediskhaven_layout::{pick, ring, towers, LayoutParams, Tower};
+use framediskhaven_layout::{pick, ring, touch, towers, LayoutParams, Tower};
 use godot::classes::image::Format;
 use godot::classes::{INode, Image, Node};
 use godot::prelude::*;
@@ -72,12 +73,13 @@ fn signed(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-fn start_with(
-    action: impl FnOnce(&std::path::Path) -> Result<(), framediskhaven_core::CoreError>,
-    raw: &PackedByteArray,
-) -> GString {
-    let path = PathBuf::from(std::ffi::OsStr::from_bytes(raw.as_slice()));
-    action(&path).map_or_else(|e| GString::from(&e.to_string()), |()| GString::new())
+fn to_path(raw: &PackedByteArray) -> PathBuf {
+    PathBuf::from(std::ffi::OsStr::from_bytes(raw.as_slice()))
+}
+
+/// Empty when it went well.
+fn problem_of(result: Result<(), framediskhaven_core::CoreError>) -> GString {
+    result.map_or_else(|e| GString::from(&e.to_string()), |()| GString::new())
 }
 
 #[godot_api]
@@ -128,6 +130,9 @@ impl FrameDiskHaven {
         can_run: bool,
         open_asks: bool,
     );
+    /// Something that was opened or started stopped with an error, a moment later.
+    #[signal]
+    fn launch_failed(path: PackedByteArray, problem: GString);
     /// One page in the viewer. `next` is -1 on the last page.
     #[signal]
     fn view_ready(
@@ -226,6 +231,10 @@ impl FrameDiskHaven {
             Reply::Preview { generation, id, result } if generation == current => self.hand_out_preview(id, result),
             Reply::Details { generation, id, result } if generation == current => self.hand_out_details(id, result),
             Reply::View(result) => self.hand_out_view(result),
+            Reply::LaunchFailed { path, problem } => {
+                let raw = PackedByteArray::from(path.as_os_str().as_bytes());
+                self.signals().launch_failed().emit(&raw, &GString::from(&problem));
+            }
             // made for an older tree, the ids mean something else now
             Reply::Rank { .. }
             | Reply::Classes { .. }
@@ -339,6 +348,7 @@ impl FrameDiskHaven {
             "children" => i64::from(node.child_count),
             "mtime" => node.mtime,
             "class" => node.class as i64,
+            "icon" => i64::from(framediskhaven_core::icon::of_name(name, node.class)),
             "class_name" => &GString::from(node.class.label()),
             "unreadable" => has(flag::UNREADABLE),
             "incomplete" => has(flag::INCOMPLETE | flag::TRUNCATED | flag::UNREADABLE),
@@ -392,7 +402,9 @@ impl FrameDiskHaven {
             let recent = if node.mtime >= week_ago { 1.0 } else { 0.0 };
             // the mesh has its foot on zero, so no offset in height
             buffer.extend([t.width, 0.0, 0.0, t.x, 0.0, t.height, 0.0, 0.0, 0.0, 0.0, t.width, t.z]);
-            buffer.extend([f32::from(node.class as u8), recent, t.height, 0.0]);
+            // colour and picture in one number, the shader takes them apart
+            let icon = framediskhaven_core::icon::of_name(tree.name(*child), node.class);
+            buffer.extend([f32::from(node.class as u8) + 16.0 * f32::from(icon), recent, t.height, 0.0]);
         }
         let top = list.iter().map(|t| t.height).fold(0.0f32, f32::max);
         let count = ids.len();
@@ -422,6 +434,21 @@ impl FrameDiskHaven {
         let folder = self.folders.get(&to_id(folder));
         let tower = folder.and_then(|f| f.towers.get(usize::try_from(index).ok()?));
         tower.map_or(Vector3::ZERO, |t| Vector3::new(t.x, t.height, t.z))
+    }
+
+    #[func]
+    fn tower_width(&self, folder: i64, index: i64) -> f32 {
+        let folder = self.folders.get(&to_id(folder));
+        folder.and_then(|f| f.towers.get(usize::try_from(index).ok()?)).map_or(0.0, |t| t.width)
+    }
+
+    /// Which tower a hand touches, or -1. In the space of the disc.
+    #[func]
+    fn touch_tower(&self, folder: i64, point: Vector3, reach: f32) -> i64 {
+        self.folders
+            .get(&to_id(folder))
+            .and_then(|f| touch(&f.towers, [point.x, point.y, point.z], reach))
+            .map_or(-1, |n| n as i64)
     }
 
     /// Which tower is on the line, as (index, distance), or (-1, 0). In the space of the disc.
@@ -511,13 +538,15 @@ impl FrameDiskHaven {
     /// `confirmed`: the user said yes to the question.
     #[func]
     fn open_file(&self, path: PackedByteArray, confirmed: bool) -> GString {
-        start_with(|p| launch::open(p, confirmed), &path)
+        let path = to_path(&path);
+        problem_of(launch::open(&path, confirmed, self.jobs.on_launch_failed(path.clone())))
     }
 
     /// Runs a program. Ask the user first!
     #[func]
     fn run_file(&self, path: PackedByteArray) -> GString {
-        start_with(launch::run, &path)
+        let path = to_path(&path);
+        problem_of(launch::run(&path, self.jobs.on_launch_failed(path.clone())))
     }
 
     #[func]

@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name InfoView
 extends Control
 ## Card next to the thing you selected: all details, and buttons to look at it or to start it.
@@ -5,6 +6,7 @@ extends Control
 signal view_file(path: PackedByteArray)
 signal enter_folder(id: int)
 signal changed
+signal closed
 
 const MAX_ROWS := 17
 
@@ -45,7 +47,15 @@ func _ready() -> void:
 	_name = UiKit.text("", 40, Palette.TEXT, true)
 	_size = UiKit.text("", 72, Palette.TEXT, true)
 	_note = UiKit.text("", 25, Palette.WARN)
-	body.add_child(_name)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 18)
+	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_name)
+	var close := UiKit.button("Close", 28, func() -> void: closed.emit())
+	close.name = "Close"
+	close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(close)
+	body.add_child(head)
 	var big := HBoxContainer.new()
 	big.add_theme_constant_override("separation", 18)
 	_mark.custom_minimum_size = Vector2(16.0, 56.0)
@@ -73,6 +83,7 @@ func _ready() -> void:
 	_make_question(body)
 	haven.preview_ready.connect(_on_preview)
 	haven.details_ready.connect(_on_details)
+	haven.launch_failed.connect(_on_launch_failed)
 
 
 func _make_buttons() -> void:
@@ -261,6 +272,13 @@ func _open_file(confirmed: bool) -> void:
 	if problem != "":
 		haven.ask_details(id)
 	_say("Asked your system to open it" if problem == "" else problem)
+
+
+## Comes a moment later, the card can show something else by then.
+func _on_launch_failed(which: PackedByteArray, problem: String) -> void:
+	if which == path:
+		_say(problem)
+		changed.emit()
 
 
 func _run_file() -> void:

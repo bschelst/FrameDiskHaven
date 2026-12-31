@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Work that may not run on the render thread. One thread does the questions, another one the scan.
 
 #![deny(unsafe_code)]
@@ -42,16 +43,45 @@ pub enum Request {
 
 pub enum Reply {
     Progress(Progress),
-    Tree { tree: Arc<Tree>, finished: bool },
+    Tree {
+        tree: Arc<Tree>,
+        finished: bool,
+    },
     ScanFailed(String),
     ScanCancelled,
-    Rank { generation: u64, kind: Ranking, ids: Vec<NodeId> },
-    Classes { generation: u64, totals: [ClassTotal; FileClass::COUNT] },
-    Search { generation: u64, ids: Vec<NodeId> },
-    Preview { generation: u64, id: NodeId, result: Result<Preview, String> },
-    Details { generation: u64, id: NodeId, result: Result<Details, String> },
+    Rank {
+        generation: u64,
+        kind: Ranking,
+        ids: Vec<NodeId>,
+    },
+    Classes {
+        generation: u64,
+        totals: [ClassTotal; FileClass::COUNT],
+    },
+    Search {
+        generation: u64,
+        ids: Vec<NodeId>,
+    },
+    Preview {
+        generation: u64,
+        id: NodeId,
+        result: Result<Preview, String>,
+    },
+    Details {
+        generation: u64,
+        id: NodeId,
+        result: Result<Details, String>,
+    },
     View(Result<Page, String>),
-    Refreshed { generation: u64, tree: Option<Arc<Tree>> },
+    /// A program that we started stopped with an error.
+    LaunchFailed {
+        path: PathBuf,
+        problem: String,
+    },
+    Refreshed {
+        generation: u64,
+        tree: Option<Arc<Tree>>,
+    },
 }
 
 pub fn now() -> i64 {
@@ -73,6 +103,14 @@ pub struct Jobs {
 }
 
 impl Jobs {
+    /// Gives a function that can tell later, from another thread, that a program went wrong.
+    pub fn on_launch_failed(&self, path: PathBuf) -> impl FnOnce(String) + Send + 'static {
+        let out = self.reply_to.clone();
+        move |problem| {
+            let _ = out.send(Reply::LaunchFailed { path, problem });
+        }
+    }
+
     pub fn new() -> Self {
         let (reply_to, replies) = unbounded();
         let stop = Arc::new(AtomicBool::new(false));

@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Saves the last scan, so the next start is fast. The file is not trusted when we read it back.
 //! This is the only place in this crate that writes, and only below the cache folder of the app.
 

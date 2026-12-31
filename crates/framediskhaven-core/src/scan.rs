@@ -1,3 +1,4 @@
+// Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 //! Walks folders with a few low priority threads. One thread owns the tree, the workers only read.
 
 use std::collections::HashSet;

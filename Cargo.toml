@@ -1,3 +1,4 @@
+# Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 [workspace]
 resolver = "2"
 members = ["crates/framediskhaven-core", "crates/framediskhaven-layout", "crates/framediskhaven-cli", "crates/framediskhaven-godot"]

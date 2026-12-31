@@ -1,3 +1,4 @@
+<!-- Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven -->
 # Decisions
 
 The choices that are not obvious from the code, and why.

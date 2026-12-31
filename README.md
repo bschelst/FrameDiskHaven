@@ -1,6 +1,9 @@
+<!-- Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven -->
 # FrameDiskHaven
 
 Fly through your disk in VR. Every folder is a floating disc, every file is a tower on it. The higher the tower, the bigger the file. Made for the Steam Frame, and it also works on a normal screen with mouse and keyboard.
+
+![Folders as discs with files as towers, above a sea at night](docs/photos/overview.jpg)
 
 It never changes, moves or deletes your files, and it makes no network connections.
 It's only a small app/project to remind me of the Jurassic Parc 3d file system browser, on this great Steam Frame device :)
@@ -9,22 +12,53 @@ It's only a small app/project to remind me of the Jurassic Parc 3d file system b
 ## What it shows
 
 - Biggest folders, biggest files, big files that nobody touched for a year, what changed this week, and space per file type. For the folder you are in, or for the whole scan.
-- All details of a file when you click it: type, location, size, owner, rights, dates, and where it was downloaded from if your browser saved that.
+- A picture inside the block for the types it knows: photo, film, music, PDF, code, archive, key, database and more.
+- All details of a file when you open its block: type, location, size, owner, rights, dates, and where it was downloaded from if your browser saved that.
 - The content of a file. Text and pictures as they are, other files as bytes.
 - Search on names, also when you leave letters out, and bookmarks.
 
 Linux does not store who made a file. It stores who owns it, so that is what you see.
+
+![The card with all details of a photo](docs/photos/file-card.jpg)
+
+Around you is a sea at night with moving clouds, a pirate ship and a few fish. The setting "Moving background" stops the movement and hides the fish.
+
+![The pirate ship under the moon](docs/photos/ship.jpg)
+
+## First steps
+
+1. Start the app. It reads your home folder first, for a big disk this can take a while.
+2. The disc in the middle is the folder you are in. The discs around it are the folders inside it, the disc above it is the parent.
+3. Point at a disc and pull the right trigger to go in. Press A to go back up.
+4. Open a block to see what the file is. Its card has the buttons View, Run and Open with app.
+5. Press B for the big wall. It has the lists of biggest folders and files, search, bookmarks and settings. Choose a row and you fly to that file.
+
+![The big wall with the biggest files](docs/photos/big-wall.jpg)
+
+### Open a block with your hand
+
+![A hand opens a block and the photo comes out](docs/photos/open-by-hand.jpg)
+
+- Put your hand on a block. It lights up and you feel a short buzz.
+- Take it with the grip or the trigger. The lid opens, and goes further when you move your hand up.
+- Let go and the card with the details comes up.
+- Take the open block again to close it.
+- Is the block too small to touch? Take the world with both grips and pull it bigger first.
+
+You can also point at a block from far away and pull the right trigger.
 
 ## Controls
 
 In the headset:
 
 - Right trigger: choose, enter a folder, press a button
-- One grip: pull the world. Both grips: scale and turn it
+- Hand on a block, then grip or trigger: open it
+- One grip in the air: pull the world. Both grips: scale and turn it
 - Left stick: move. Right stick: turn in steps, up and down, or scroll a panel you point at
 - A: parent folder. B, menu or view: big wall on or off. Down on the left D-pad: reset the view
 - On controllers without a D-pad, X resets the view
 - The small panel sits on your left hand
+- In Settings on the big wall: vibration of the controllers, skin of the hands, darker edges while moving, sound, and the moving background
 
 On a screen:
 
@@ -34,9 +68,21 @@ On a screen:
 
 ## Install on the Steam Frame
 
-The app starts on a Steam Frame with SteamOS 0.5.12 and runs at 72 frames per second there. That was a test of a few seconds, nobody has tried the controls in the headset yet.
+The app runs in VR at 72 frames per second on a Steam Frame with SteamOS 0.5.12.
 
-There is no download yet, so build the package first, see below.
+Download `FrameDiskHaven-0.1.0-aarch64.AppImage` from the [releases page](https://github.com/bschelst/FrameDiskHaven/releases).
+
+1. Put the file in your home folder on the headset, for example with `scp`, or download it in the browser of desktop mode.
+2. Open a terminal on the headset, or log in with SSH, and run:
+
+```sh
+chmod +x ~/FrameDiskHaven-0.1.0-aarch64.AppImage
+steamos-add-to-steam ~/FrameDiskHaven-0.1.0-aarch64.AppImage
+```
+
+3. Open the properties of the shortcut in Steam and turn on the VR option. The icon and the covers for the library are in the folder [`assets`](assets) of this repository, not in the package. You can pick them as custom artwork: `library-capsule.png` (cover), `library-header.png` (wide cover), `library-hero.png` (background), `logo.png` and `icon-256.png`.
+
+### With the SteamOS Devkit Client
 
 1. On the headset, turn on Developer Mode in Settings > System.
 2. On your PC, start the SteamOS Devkit Client and pair it with the headset.
@@ -45,19 +91,14 @@ There is no download yet, so build the package first, see below.
 
 If the app does not start and the log says something about `GLIBC_2.34`, the runtime is too old for the Godot engine. Pick a newer Steam Linux Runtime for ARM64 in the list, or none.
 
-Over SSH it works too. Unpack the file in your home folder on the headset and run:
+### On a PC
 
-```sh
-steamos-add-to-steam ~/FrameDiskHaven-0.1.0-linux-arm64/FrameDiskHaven
-```
-
-Then open the properties of the shortcut in Steam and turn on the VR option. The icon and the covers for the library are in the folder [`assets`](assets) of this repository, not in the package. You can pick them as custom artwork: `library-capsule.png` (cover), `library-header.png` (wide cover), `library-hero.png` (background), `logo.png` and `icon-256.png`.
-
-For a PC, unpack the `x86_64` file and start `./FrameDiskHaven`. Add `-- --desktop` to skip VR, or `-- --path=/some/folder` to scan another folder.
+Download the `x86_64` AppImage, make it executable and start it. Add `-- --desktop` to skip VR, or `-- --path=/some/folder` to scan another folder.
 
 ## Good to know
 
 - "Run" starts the file with all your rights. The app asks first, but it cannot tell you if a program is safe.
+- "Open with app" needs an app on the headset that can show the file. A new Steam Frame has none for pictures, PDF or video. View shows pictures and text without one, for the others you can install an app from Flathub in desktop mode.
 - "Open with app" uses `xdg-open`. Pictures, sound, video, plain text and PDF open at once. For every other type the app asks first.
 - Files with more than one name (hard links) can be counted a bit wrong after a live update. A new scan makes it exact again.
 - The app does not need root. Do not run it as root.
@@ -65,26 +106,30 @@ For a PC, unpack the `x86_64` file and start `./FrameDiskHaven`. Add `-- --deskt
 
 ## Build it
 
-You need Rust and Python 3. The other tools go in the folder `.tools`:
+You need Rust from [rustup](https://rustup.rs), a C compiler, Python 3 with `venv`, `curl` and `unzip`. The first script gets the other tools, like Godot 4.8, and puts them in the folder `.tools`. That is a download of 1.4 GB.
 
 ```sh
-rustup target add aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu
-python3 -m venv .tools/venv && .tools/venv/bin/pip install ziglang
-cargo install cargo-zigbuild --root .tools
-```
-
-Put Godot 4.8 at `.tools/godot/Godot_v4.8-stable_linux.x86_64` and install its export templates. Then:
-
-```sh
+scripts/get_tools.sh
 scripts/build.sh          # both versions, result in dist/
+scripts/appimage.sh       # the same as AppImage
 scripts/selftest.sh       # the app tests itself without a screen
 cargo test -j 2           # tests of the Rust part
 ```
 
 `scripts/make_art.py` draws the pictures in `assets` and the icon of the app again. It needs `fonttools` for Python and `rsvg-convert`.
 
+`scripts/make_sea.py` and `scripts/make_icons.py` do the same for the waves and for the pictures in the blocks.
+
 `framediskhaven-cli FOLDER` prints the same rankings in a terminal.
 
 ## License
 
 MIT, see `LICENSE`. The fonts, the Godot engine and the OpenXR vendors plugin have their own licenses. The font and plugin texts are next to those files, and a packed app has them all in `licenses/`.
+
+The moon is made with the CGI Moon Kit of NASA's Scientific Visualization Studio (`godot/textures`).
+
+The hands come from Godot XR Tools, made by Miodrag Sejic with MakeHuman and given away under CC0 (`godot/hands`).
+
+The ship is Dutch Ship Large 02 from Poly Haven, made by James Ray Cock, Rico Cilliers and Nicolò Zubbini, also CC0 (`godot/ship`).
+
+The fish is the Barramundi from the glTF Sample Assets of the Khronos Group, made by Microsoft and CC0 too (`godot/fish`).

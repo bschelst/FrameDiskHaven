@@ -343,6 +343,7 @@ func _fill_options() -> void:
 	_add_choice(grid, "Dark edges while moving", "vignette")
 	_add_choice(grid, "Sound", "sound")
 	_add_choice(grid, "Moving background", "moving_lights")
+	_add_choice(grid, "Lightning", "lightning")
 	_add_choice(grid, "Dark skin on hands", "dark_hands")
 	_add_choice(grid, "Controller vibration", "vibration")
 	_add_choice(grid, "Enter other disks", "cross_mounts")

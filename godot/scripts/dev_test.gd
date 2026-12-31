@@ -49,6 +49,9 @@ func _run() -> void:
 	_test_background()
 	_test_hands()
 	_test_fish()
+	await _test_lightning()
+	_test_ship()
+	await _test_move_card()
 	await _test_open_blocks()
 	await _test_failed_start()
 	await _test_change_place()
@@ -276,7 +279,7 @@ func _test_change_place() -> void:
 
 
 func _test_background() -> void:
-	main.harbour.run(false, false)
+	main.harbour.run(false, false, true)
 	_check("moving lights can be off", not main.harbour._ships.visible and not main.harbour.is_processing())
 	main._set_asleep(true, false)
 	_check("the background stops when nobody looks", not main.harbour.is_processing())
@@ -300,10 +303,85 @@ func _test_fish() -> void:
 			var at: Vector3 = fish._school[k].node.position
 			most = maxf(most, at.distance_to(before[k]))
 			far = maxf(far, Vector2(at.x, at.z).length())
-			high = maxf(high, at.y - fish.sea_level - Fish.water_height(at, clock))
+			high = maxf(high, at.y - fish.sea_level - Waves.height(at, clock))
 	_check("fish swim without jerks", most > 0.005 and most < 0.12)
 	_check("a fish comes out of the water", high > 0.5 and high < 3.0)
 	_check("fish stay around you", far < 30.0)
+
+
+func _test_lightning() -> void:
+	var harbour: Harbour = main.harbour
+	var storm: Lightning = harbour._lightning
+	var heard: Array[Vector3] = []
+	var listen := func(at: Vector3) -> void: heard.append(at)
+	harbour.thunder.connect(listen)
+	harbour.run(true, false, false)
+	storm._wait = 1.0
+	for n in 200:
+		storm.advance(1.0)
+	_check("no lightning when it is off", not storm.is_striking())
+	harbour.run(true, false, true)
+	storm.advance(0.1)
+	_check("no flash at once when you turn it on", not storm.is_striking())
+	storm._wait = -1000.0
+	storm.advance(0.1)
+	_check("lightning strikes when it is time", storm.is_striking() and heard.size() == 1)
+	var mast: Vector3 = harbour._pirates.global_transform * PirateShip.FLAG_AT
+	_check("it strikes the mast", heard.size() == 1 and heard[0].distance_to(mast) < 2.0)
+	var flashes := 0
+	var before := 0.0
+	var most := 0.0
+	for n in 72 * 4:
+		storm.advance(1.0 / 72.0)
+		if storm.flash > before + 0.1:
+			flashes += 1
+		before = storm.flash
+		most = maxf(most, storm.flash)
+	_check("it is bright, with at most two flashes", most > 0.8 and flashes == 2)
+	_check("it is dark after it", _is_dark())
+	_check("the next one takes a while", storm._wait > 60.0)
+	var began := Time.get_ticks_usec()
+	for n in 10:
+		storm.calm()
+	print("      a new bolt takes %.1f ms" % ((Time.get_ticks_usec() - began) / 10000.0))
+	for why: Array in [["headset off", true, true, true], ["background off", false, false, true], ["lightning off", true, false, false]]:
+		harbour.run(true, false, true)
+		storm.strike()
+		storm.advance(0.15)
+		harbour._light_up()
+		var lit: float = harbour._sea_look.get_shader_parameter("flash")
+		harbour.run(why[1], why[2], why[3])
+		_check("no flash stays on: %s" % why[0], lit > 0.3 and _is_dark())
+	harbour.thunder.disconnect(listen)
+	# the sound comes after the light, and must not come any more when you turned it off
+	main._apply_settings()
+	main.sounds.hush()
+	main.sounds.thunder(mast)
+	main.settings.lightning = false
+	main._apply_settings()
+	await get_tree().create_timer(Sounds.THUNDER_LATE + 0.2).timeout
+	_check("no thunder when you turned it off", not main.sounds._far.playing)
+	main.settings.lightning = true
+	main._apply_settings()
+	main.sounds.thunder(mast)
+	_check("thunder comes after the light", await _until(func() -> bool: return main.sounds._far.playing, 2.0))
+	main._set_asleep(true, false)
+	_check("thunder stops when you take the headset off", not main.sounds._far.playing)
+	main._set_asleep(false, false)
+
+
+func _is_dark() -> bool:
+	var harbour: Harbour = main.harbour
+	harbour._light_up()
+	var looks: Array[ShaderMaterial] = [harbour._sky_look, harbour._sea_look]
+	looks.append_array(harbour._pirates._looks)
+	for look in looks:
+		var left: Variant = look.get_shader_parameter("flash")
+		# never set is dark too
+		if left != null and not is_zero_approx(left):
+			return false
+	var storm: Lightning = harbour._lightning
+	return not (storm.is_striking() or storm._bolt.visible or storm._hit.visible or storm._sparks.visible)
 
 
 func _test_open_blocks() -> void:
@@ -362,6 +440,7 @@ func _test_open_blocks() -> void:
 	rig._lid.way = -0.06
 	rig._on_release("grip_click", rig.left)
 	_check("a hand that sinks still opens it", opened.size() == 2)
+	await _test_push(rig, id)
 	rig.queue_free()
 
 	main._select(id)
@@ -374,12 +453,232 @@ func _test_open_blocks() -> void:
 	_check("a wrong block does nothing", city.take_lid({ "id": 5, "folder": -9, "index": 99 }) < 0.0)
 
 
+## A finger on a closed block opens it. The finger that just closed it does not.
+func _test_press(rig: XrRig, id: int, put: Callable) -> void:
+	var city: City = main.city
+	var opened: Array[int] = []
+	var listen := func(one: Dictionary) -> void: opened.append(one.id)
+	rig.opened.connect(listen)
+	var top := city.anchor_of(id)
+	var feel := func(high: float) -> void:
+		put.call(top + Vector3.UP * high)
+		rig._update_touch(0.05, false)
+	rig._shut_at = Time.get_ticks_msec()
+	for high: float in [0.2, 0.015, 0.0, -0.01]:
+		feel.call(high)
+	_check("the finger that closed it does not open it", opened.is_empty())
+	await get_tree().create_timer(XrRig.REST_MS / 1000.0 + 0.1).timeout
+	for high: float in [-0.012, 0.2, 0.015, 0.012]:
+		feel.call(high)
+	_check("a finger that only touches opens nothing", opened.is_empty())
+	feel.call(-0.005)
+	_check("pushing a finger on a block opens it", opened.size() == 1 and opened[0] == id)
+	main._select(id)
+	for high: float in [-0.02, -0.03]:
+		feel.call(high)
+	_check("the push is over when it is open", rig._press.is_empty())
+	_check("and it stays open", await _until(func() -> bool: return city.open_id() == id))
+	# somebody presses Close while the finger still lies on the block
+	main._close_info()
+	await _until(func() -> bool: return city._open == null)
+	for high: float in [-0.035, -0.05, -0.06]:
+		feel.call(high)
+	_check("closing with a finger on it does not open it again", opened.size() == 1)
+	var beside := top + Vector3(city.haven.tower_width(city.touch(top, 0.014).folder, city.touch(top, 0.014).index) * 0.5, -0.02, 0.0)
+	put.call(top + Vector3.UP * 0.3)
+	rig._update_touch(0.05, false)
+	for out: float in [0.016, 0.008, 0.001]:
+		put.call(beside + Vector3.RIGHT * out)
+		rig._update_touch(0.05, false)
+	_check("a finger that stays outside opens nothing", opened.size() == 1)
+	# grip on the card, and the hand gets lost
+	main._select(id)
+	await _until(func() -> bool: return city.open_id() == id)
+	var card: Panel3D = main.info
+	rig.pointer.panels = [card]
+	put.call(card.global_position)
+	rig._touch.clear()
+	rig._on_button("grip_click", rig.left)
+	_check("grip on the card takes the card, not the world", card.is_held_by(rig.left) and not rig._grab[&"left"])
+	rig._on_release("grip_click", rig.left)
+	_check("letting go of the grip puts it down", card._holder == null and rig._carry.is_empty())
+	card.moved = false
+	rig.opened.disconnect(listen)
+	main._close_info()
+	await _until(func() -> bool: return city._open == null)
+
+
+## The hull must stay in the water it is in.
+func _test_ship() -> void:
+	var ship: PirateShip = main.harbour._pirates
+	var old := ship.transform
+	var most := 0.0
+	var jerk := 0.0
+	var tilt := 0.0
+	var together := 0.0
+	var before := Transform3D()
+	for n in 72 * 30:
+		var clock := 500.0 + n / 72.0
+		ship.sail(clock, Vector3.UP)
+		for along: float in [-PirateShip.HALF_LONG, 0.0, PirateShip.HALF_LONG]:
+			var at := ship.transform * Vector3(along, PirateShip.DRAUGHT, 0.0)
+			most = maxf(most, absf(at.y - ship.sea_level - Waves.height(at, clock)))
+		# leans to the same side as the water, else she rolls the wrong way
+		var port := ship.transform * Vector3(0.0, PirateShip.DRAUGHT, -PirateShip.HALF_WIDE)
+		var starboard := ship.transform * Vector3(0.0, PirateShip.DRAUGHT, PirateShip.HALF_WIDE)
+		together += (starboard.y - port.y) * (Waves.height(starboard, clock) - Waves.height(port, clock))
+		if n > 0:
+			jerk = maxf(jerk, before.origin.distance_to(ship.transform.origin))
+		tilt = maxf(tilt, ship.transform.basis.y.angle_to(Vector3.UP))
+		before = ship.transform
+	print("      ship: %.2f m from the water at most, %.1f degrees" % [most, rad_to_deg(tilt)])
+	_check("the ship follows the waves", most < 0.6)
+	_check("the ship leans with the water", together > 0.0)
+	_check("and does it calm", jerk < 0.02 and tilt > 0.02 and tilt < 0.25)
+	ship.transform = old
+
+
+func _test_move_card() -> void:
+	var card: Panel3D = main.info
+	var eye := get_viewport().get_camera_3d()
+	main._select(main.haven.find(main.haven.info(0).path.to_utf8_buffer()))
+	var stick := Node3D.new()
+	add_child(stick)
+	stick.global_transform = eye.global_transform
+	_check("the upper edge takes the card", card.is_bar(Vector2(200, 30)) and not card.is_bar(Vector2(200, 300)))
+	await get_tree().process_frame
+	var close := card.content.find_child("Close", true, false) as Control
+	_check("the close button still closes", close != null and not card.is_bar(close.get_global_rect().get_center()))
+	_check("the card can be taken", card.take(stick) and not card.take(eye))
+	var before := card.global_position
+	stick.rotate_y(0.2)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check("the card goes with your hand", card.global_position.distance_to(before) > 0.1)
+	_check("the card looks at you", card.global_basis.z.normalized().dot(card.global_position.direction_to(eye.global_position)) > 0.99)
+	card.put_down(eye)
+	_check("only the hand that holds it puts it down", card.is_held_by(stick))
+	card.put_down(stick)
+	var put := card.global_position
+	main._place_info(Vector3(0.3, 1.0, -2.0))
+	_check("it stays where you put it", card.global_position.is_equal_approx(put))
+	main._reset_view()
+	main._place_info(Vector3(0.3, 1.0, -2.0))
+	_check("reset the view puts it back", not card.global_position.is_equal_approx(put))
+	# with the line you point with, like the trigger and the mouse do it
+	var line: Pointer = main._pointer
+	line._panel = card
+	line._pixel = Vector2(200, 30)
+	line._held = card if card.take(line) else null
+	_check("the line holds the card", line.is_holding())
+	main._close_info()
+	line.update()
+	_check("a card that closes is not held any more", not line.is_holding() and card._holder == null)
+	_check("the big wall does not move", not main.wall.take(stick))
+	stick.queue_free()
+	main._close_info()
+
+
+## Fingers on the lid of an open block, with a made up controller.
+func _test_push(rig: XrRig, id: int) -> void:
+	var city: City = main.city
+	rig.let_go()
+	rig.forget()
+	var shut: Array[bool] = []
+	rig.closed_by_hand.connect(func() -> void: shut.append(true))
+	var tracker := XRControllerTracker.new()
+	tracker.name = &"left_hand"
+	XRServer.add_tracker(tracker)
+	# puts the fingertip somewhere in the world, and lets the rig look at it
+	var put := func(place: Vector3) -> void:
+		var model: HandModel = rig._hands[rig.left]
+		var local := rig.left.get_parent_node_3d().global_transform.affine_inverse() * place
+		tracker.set_pose(rig.left.pose, Transform3D(Basis.IDENTITY, local - model.fingertip), Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+		rig._update_push(false)
+	var up := Vector3.UP
+	var small: Transform3D = main.world.transform
+	for size: float in [1.0, 5.0]:
+		var how := "big: " if size > 1.0 else ""
+		main.world.transform = small.scaled(Vector3.ONE * size)
+		# the hand opens it itself, and then goes down along the block
+		var hit := city.touch(city.anchor_of(id), 0.014)
+		put.call(city.anchor_of(id))
+		rig._touch[rig.left] = hit
+		rig._on_button("grip_click", rig.left)
+		rig._on_release("grip_click", rig.left)
+		rig._touch.clear()
+		main._select(id)
+		_check(how + "it opens", await _until(func() -> bool: return city.open_id() == id))
+		var wide: float = city._open._wide * main.world.global_basis.get_scale().x
+		var tip: Vector3 = city._open._lid.global_transform * Vector3(0.0, 0.0, city._open._wide)
+		var way := city._open.lid_way()
+		var push := clampf(wide * 0.7, XrRig.PUSH, XrRig.PUSH_MOST)
+		_check(how + "the made up hand is there", rig.left.get_is_active())
+		put.call(tip)
+		put.call(tip - up * push)
+		_check(how + "the hand that opened it does not close it", rig._push.is_empty() and city.open_id() == id)
+		put.call(tip + up * 2.0)
+		_check(how + "next to the lid is not on it", city.touch_lid(tip + way * (wide * 0.6 + 0.05), XrRig.LID_SPARE).is_empty())
+		put.call(tip)
+		put.call(tip - up * push * 0.3)
+		_check(how + "the lid goes with your fingers", absf(city._open.amount - 0.7) < 0.02 and shut.is_empty())
+		put.call(tip + up * 2.0)
+		_check(how + "not far enough opens it again", await _until(func() -> bool: return city.open_id() == id) and shut.is_empty())
+		for busy: String in ["sleep", "the world in your hand"]:
+			put.call(tip + up * 2.0)
+			put.call(tip)
+			put.call(tip - up * push * 0.3)
+			if busy == "sleep":
+				rig.let_go()
+			else:
+				rig._update_push(true)
+			_check(how + "never half open after " + busy, await _until(func() -> bool: return city.open_id() == id))
+		put.call(tip + up * 2.0)
+		put.call(tip)
+		put.call(tip + way * push * 0.6)
+		_check(how + "fingers push the block closed", shut.size() == 1)
+		main._close_info()
+		_check(how + "and it is closed", await _until(func() -> bool: return city._open == null))
+		shut.clear()
+		main._select(id)
+		await _until(func() -> bool: return city.open_id() == id)
+		put.call(tip + up * 2.0)
+		put.call(tip)
+		put.call(tip - up * push * 0.3)
+		main._close_info()
+		put.call(tip - up * push * 0.35)
+		put.call(tip + up * 2.0)
+		_check(how + "closing the card wins from a hand on the lid", await _until(func() -> bool: return city._open == null))
+		# a real hand goes in small steps, and the lid moves away under it
+		for slow: Vector3 in [-up, way]:
+			main._select(id)
+			await _until(func() -> bool: return city.open_id() == id)
+			shut.clear()
+			put.call(tip + up * 2.0)
+			for step in ceili(push / 0.0015):
+				put.call(tip + slow * 0.0015 * step)
+			_check(how + "a slow hand closes it too, " + ("down" if slow.y < 0.0 else "to you"), shut.size() == 1)
+			put.call(tip + up * 2.0)
+			main._close_info()
+			await _until(func() -> bool: return city._open == null)
+		shut.clear()
+	main.world.transform = small
+	await _test_press(rig, id, put)
+	XRServer.remove_tracker(tracker)
+
+
 func _test_settings() -> void:
 	var file := FileAccess.open(Settings.FILE, FileAccess.WRITE)
 	file.store_string("[bookmarks\npaths = [\"2f")
 	file.close()
 	Settings.new().load_file()
 	_check("a broken settings file is kept", FileAccess.file_exists(Settings.FILE + ".bad") and not FileAccess.file_exists(Settings.FILE))
+	var kept := Settings.new()
+	kept.lightning = false
+	kept.save_file()
+	var again := Settings.new()
+	again.load_file()
+	_check("lightning off is remembered", not again.lightning)
 	var map := load("res://openxr_action_map.tres") as OpenXRActionMap
 	var frame := map.find_interaction_profile("/interaction_profiles/valve/frame_controller_valve")
 	_check("the Frame controllers are known", frame != null and frame.get_binding_count() > 20)

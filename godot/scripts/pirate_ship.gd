@@ -8,6 +8,11 @@ const START := 0.12
 # a round in about half an hour
 const SPEED := 0.0035
 const DRAUGHT := 0.35
+## Where the hull feels the water, from the middle of the ship.
+const HALF_LONG := 9.0
+const HALF_WIDE := 3.0
+# she is heavy, so she leans less than the water beside her
+const ROLL_PART := 0.6
 ## Places of the lanterns on the ship itself: above the stern, at both masts and on the bow.
 const LAMPS: Array[Vector3] = [Vector3(-13.2, 10.6, 0.0), Vector3(-0.2, 7.0, 0.0), Vector3(9.7, 7.2, 0.0), Vector3(16.9, 6.6, 0.0)]
 const FLAG_AT := Vector3(-0.95, 28.7, 0.0)
@@ -69,17 +74,28 @@ func _look(shader: Shader) -> ShaderMaterial:
 	return made
 
 
+func light_up(flash: float, from: Vector3) -> void:
+	for look in _looks:
+		look.set_shader_parameter("flash", flash)
+		look.set_shader_parameter("flash_from", from)
+
+
 func sail(clock: float, moon_way: Vector3) -> void:
 	var angle := START + clock * SPEED
 	var out := Vector3(sin(angle), 0.0, -cos(angle))
 	var ahead := Vector3(cos(angle), 0.0, sin(angle))
-	# a heavy ship answers slow, and not in one rhythm
-	var roll := 0.040 * sin(clock * 0.62) + 0.022 * sin(clock * 0.41 + 1.0)
-	var pitch := 0.020 * sin(clock * 0.53 + 2.0) + 0.010 * sin(clock * 0.87)
-	var heave := 0.22 * sin(clock * 0.58 + 0.6)
 	# turned a bit to you, a ship exactly from the side looks flat
 	var course := Basis(ahead, Vector3.UP, ahead.cross(Vector3.UP)) * Basis(Vector3.UP, -0.42)
-	transform = Transform3D(course * Basis(Vector3.BACK, pitch) * Basis(Vector3.RIGHT, roll), out * AWAY + Vector3.UP * (sea_level - DRAUGHT + heave))
+	# the water under the bow, the stern and both sides lifts her and tilts her
+	var place := out * AWAY
+	var bow := Waves.height(place + course.x * HALF_LONG, clock)
+	var stern := Waves.height(place - course.x * HALF_LONG, clock)
+	var one_side := Waves.height(place + course.z * HALF_WIDE, clock)
+	var other_side := Waves.height(place - course.z * HALF_WIDE, clock)
+	var heave := (bow + stern + one_side + other_side) * 0.25
+	var pitch := atan2(bow - stern, 2.0 * HALF_LONG)
+	var roll := -atan2(one_side - other_side, 2.0 * HALF_WIDE) * ROLL_PART
+	transform = Transform3D(course * Basis(Vector3.BACK, pitch) * Basis(Vector3.RIGHT, roll), place + Vector3.UP * (sea_level - DRAUGHT + heave))
 	for look in _looks:
 		look.set_shader_parameter("clock", clock)
 		look.set_shader_parameter("moon_way", moon_way)

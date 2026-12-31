@@ -3,6 +3,17 @@ class_name Panel3D
 extends MeshInstance3D
 ## A normal 2D interface on a sheet of light. It is only drawn again when something changed.
 
+## The upper edge, where you can take a movable panel with the trigger or the mouse. In pixels.
+const BAR := 92.0
+const NEAREST := 0.35
+const FURTHEST := 3.0
+
+var movable := false
+## You put it somewhere yourself, so it stays there.
+var moved := false
+var kept := Transform3D()
+var _holder: Node3D
+var _hold := Vector3.ZERO
 var view := SubViewport.new()
 var size_m: Vector2
 var content: Control
@@ -10,6 +21,65 @@ var _material := ShaderMaterial.new()
 var _last := Vector2(-1.0, -1.0)
 var _down := false
 var _open: Tween
+
+
+func _ready() -> void:
+	set_process(false)
+
+
+## Something holds the panel now: a hand, or the line you point with.
+func take(by: Node3D) -> bool:
+	if not movable or not is_visible_in_tree() or _holder:
+		return false
+	_holder = by
+	_hold = by.global_transform.affine_inverse() * global_position
+	set_process(true)
+	return true
+
+
+func is_held_by(who: Node3D) -> bool:
+	return _holder == who
+
+
+## Only the one that holds it can put it down.
+func put_down(by: Node3D) -> void:
+	if _holder == by:
+		_drop()
+
+
+func _drop() -> void:
+	_holder = null
+	set_process(false)
+
+
+func _process(_delta: float) -> void:
+	var eye := get_viewport().get_camera_3d()
+	if not is_instance_valid(_holder) or not visible or eye == null:
+		_drop()
+		return
+	var from := eye.global_position
+	var way := _holder.global_transform * _hold - from
+	# right above or below you there is no good way to turn it
+	if way.length() < 0.01 or absf(way.normalized().y) > 0.95:
+		return
+	moved = true
+	look_at_from_position(from + way.normalized() * clampf(way.length(), NEAREST, FURTHEST), from, Vector3.UP, true)
+	kept = global_transform
+
+
+func is_bar(pixel: Vector2) -> bool:
+	if not movable or pixel.y > BAR:
+		return false
+	var close := content.find_child("Close", true, false) as Control
+	return close == null or not close.get_global_rect().has_point(pixel)
+
+
+## Is this place in the room on the sheet, or just in front or behind it?
+func is_near(point: Vector3, spare: float) -> bool:
+	if not is_visible_in_tree():
+		return false
+	var at := global_transform.affine_inverse() * point
+	return absf(at.z) < spare and absf(at.x) < size_m.x * 0.5 + spare and absf(at.y) < size_m.y * 0.5 + spare
 
 
 func setup(control: Control, pixels: Vector2i, width_m: float, layer: int = 10) -> void:
@@ -41,6 +111,8 @@ func redraw() -> void:
 func set_open(open: bool) -> void:
 	if open == visible and _open == null:
 		return
+	if not open:
+		_drop()
 	if _open:
 		_open.kill()
 	visible = true

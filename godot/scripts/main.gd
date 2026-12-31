@@ -91,6 +91,7 @@ func _make_surroundings() -> void:
 	node.environment = environment
 	add_child(node)
 	add_child(harbour)
+	harbour.thunder.connect(sounds.thunder)
 	var deck := MeshInstance3D.new()
 	var plate := PlaneMesh.new()
 	plate.size = Vector2(2.0, 2.0)
@@ -111,6 +112,8 @@ func _make_panels() -> void:
 	viewer_view.haven = haven
 	info.setup(info_view, Vector2i(820, 1200), 0.82, 12)
 	viewer.setup(viewer_view, Vector2i(1280, 1000), 1.5, 14)
+	info.movable = true
+	viewer.movable = true
 	wrist.setup(wrist_view, Vector2i(620, 420), 0.22, 20)
 	add_child(wall)
 	add_child(info)
@@ -257,7 +260,9 @@ func _set_refresh_rate() -> void:
 
 func _apply_settings() -> void:
 	sounds.enabled = settings.sound
-	harbour.run(settings.moving_lights, _asleep)
+	harbour.run(settings.moving_lights, _asleep, settings.lightning)
+	if _asleep or not (settings.sound and settings.moving_lights and settings.lightning):
+		sounds.hush()
 	if xr_rig:
 		xr_rig.use_vignette = settings.vignette
 		xr_rig.set_dark_hands(settings.dark_hands)
@@ -290,7 +295,9 @@ func _set_asleep(asleep: bool, hidden: bool) -> void:
 	if asleep == _asleep:
 		return
 	_asleep = asleep
-	harbour.run(settings.moving_lights, asleep)
+	harbour.run(settings.moving_lights, asleep, settings.lightning)
+	if asleep or not (settings.sound and settings.moving_lights and settings.lightning):
+		sounds.hush()
 	if xr_rig:
 		xr_rig.let_go()
 		_set_refresh_rate()
@@ -464,7 +471,8 @@ func _view_file(path: PackedByteArray) -> void:
 	ahead = Vector3(ahead.x, 0.0, ahead.z).normalized()
 	if ahead == Vector3.ZERO:
 		ahead = Vector3.FORWARD
-	viewer.look_at_from_position(eye.global_position + ahead * 1.6, eye.global_position, Vector3.UP, true)
+	if not _keeps_place(viewer):
+		viewer.look_at_from_position(eye.global_position + ahead * 1.6, eye.global_position, Vector3.UP, true)
 	viewer_view.show_file(path, haven.info(haven.find(path)).get("name", ""))
 	info.set_open(false)
 	viewer.set_open(true)
@@ -480,7 +488,21 @@ func _close_viewer() -> void:
 		_close_info()
 
 
+## A panel that you put somewhere yourself goes back there, as long as you can see that place from here.
+func _keeps_place(panel: Panel3D) -> bool:
+	if not panel.moved:
+		return false
+	var eye := get_viewport().get_camera_3d()
+	var way := panel.kept.origin - eye.global_position
+	if way.length() > Panel3D.FURTHEST + 0.5 or way.normalized().dot(-eye.global_basis.z) < 0.4:
+		return false
+	panel.global_transform = panel.kept
+	return true
+
+
 func _place_info(anchor: Vector3) -> void:
+	if _keeps_place(info):
+		return
 	var eye := get_viewport().get_camera_3d().global_position
 	# always at arm's length and a bit to the right, so the tower stays in view
 	var along := (anchor - eye).normalized()
@@ -503,8 +525,12 @@ func _toggle_wall() -> void:
 
 
 func _reset_view() -> void:
+	info.moved = false
+	viewer.moved = false
 	world.transform = Transform3D(Basis.IDENTITY, WORLD_HOME)
 	_place_wall()
+	if info.visible and city.is_selected(info_view.id):
+		_place_info(city.anchor_of(info_view.id))
 
 
 func _toggle_bookmark() -> void:

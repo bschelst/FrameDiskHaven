@@ -23,6 +23,18 @@ const TAKE := 0.045
 const PULL := 0.08
 const HALF_SECONDS := 0.25
 const PULL_MORE := 0.03
+## So far you push an open lid to close it, further for a big one. Half way is enough, then it falls shut.
+const PUSH := 0.06
+const PUSH_MOST := 0.25
+const LID_SPARE := 0.025
+## So far your fingertip goes into a closed block to open it, and how long that takes at least.
+const PRESS := 0.015
+const PRESS_SECONDS := 0.06
+## Slower than this is a hand that rests, not one that pushes.
+const PRESS_LONGEST := 0.4
+## A block that you just closed does not open again from the same movement.
+const REST_MS := 600
+const CARD_NEAR := 0.06
 
 var world: Node3D
 var pointer := Pointer.new()
@@ -44,6 +56,13 @@ var _turned := false
 var _touch: Dictionary[XRController3D, Dictionary] = {}
 ## The lid that a hand holds: hand, hit, height where it began, how far open then, time.
 var _lid := {}
+var _push: Dictionary[XRController3D, Dictionary] = {}
+# the open block that a hand has been away from. Without this the hand that opened it closes it again
+var _was_away := {}
+var _press := {}
+var _shut_at := -REST_MS
+var _carry: Dictionary[XRController3D, Panel3D] = {}
+var _carry_by_line := {}
 var _clicks := 0
 var _since_wheel := 0.0
 
@@ -110,6 +129,11 @@ func let_go() -> void:
 	_grab[&"left"] = false
 	_grab[&"right"] = false
 	_leave_lid(true)
+	_stop_push()
+	_was_away.clear()
+	_press.clear()
+	_put_card(left)
+	_put_card(right)
 	_last_left = left.global_position
 	_last_right = right.global_position
 	pointer.cancel()
@@ -118,7 +142,7 @@ func let_go() -> void:
 func update(delta: float, entering: bool) -> void:
 	_update_hands(delta)
 	_update_touch(delta, entering)
-	pointer.active = right.get_is_active() and not _is_busy(right)
+	pointer.active = right.get_is_active() and (pointer.is_holding() or not _is_busy(right))
 	var moving := _update_grab()
 	if not (_grab[&"left"] or _grab[&"right"]):
 		moving = _update_sticks(delta) or moving
@@ -127,7 +151,7 @@ func update(delta: float, entering: bool) -> void:
 
 
 func _is_busy(hand: XRController3D) -> bool:
-	return _lid.get("hand") == hand or not _touch.get(hand, {}).is_empty()
+	return _lid.get("hand") == hand or _push.has(hand) or not _touch.get(hand, {}).is_empty()
 
 
 func _tip_of(hand: XRController3D) -> Vector3:
@@ -144,7 +168,95 @@ func _feel_block(hand: XRController3D, reach: float) -> Dictionary:
 	return {}
 
 
+func _feel_lid(hand: XRController3D) -> Dictionary:
+	var model := _hands[hand]
+	for spot: Vector3 in [model.fingertip, model.fingertip.lerp(model.palm, 0.5), model.palm]:
+		var hit := pointer.city.touch_lid(hand.global_transform * spot, LID_SPARE)
+		if not hit.is_empty():
+			return hit
+	return {}
+
+
+## Pushing an open lid down or to you with your fingers closes the block, no button needed.
+func _update_push(busy: bool) -> void:
+	if pointer.city == null:
+		return
+	if busy or not _lid.is_empty():
+		_stop_push()
+		return
+	_start_push()
+	if not _push.is_empty():
+		_follow_push()
+
+
+func _start_push() -> void:
+	var id := pointer.city.open_id()
+	if id < 0:
+		if _push.is_empty():
+			_was_away.clear()
+		return
+	for hand in _hands:
+		if _push.has(hand) or _carry.has(hand):
+			continue
+		if not hand.get_is_active():
+			_was_away.erase(hand)
+			continue
+		var hit := _feel_lid(hand)
+		if hit.is_empty():
+			_was_away[hand] = id
+		elif _was_away.get(hand, -1) == id and _touch.get(hand, {}).get("id", id) == id:
+			_was_away.erase(hand)
+			_push[hand] = { "hit": hit, "from": _tip_of(hand), "far": clampf(hit.wide * 0.7, PUSH, PUSH_MOST) }
+			buzz(0.25, hand)
+
+
+func _follow_push() -> void:
+	var amount := 1.0
+	var id := -1
+	var last: XRController3D
+	for hand: XRController3D in _push.keys():
+		var one: Dictionary = _push[hand]
+		if not pointer.city.is_selected(one.hit.id):
+			# the card is closed already, that closes the block too
+			_push = {}
+			return
+		var moved := _tip_of(hand) - (one.from as Vector3)
+		var done := maxf(-moved.y, moved.dot(one.hit.way)) / (one.far as float)
+		id = one.hit.id
+		if not hand.get_is_active() or (done < 0.5 and moved.length() > one.far) or (done < 0.15 and moved.length() > PUSH):
+			# went away, or moves along the lid and does not push it
+			_push.erase(hand)
+			continue
+		if 1.0 - done < amount:
+			amount = 1.0 - done
+			last = hand
+	if _push.is_empty():
+		pointer.city.leave_lid(id, true)
+	elif amount > 0.5:
+		pointer.city.hold_lid(id, amount)
+	else:
+		_push = {}
+		if pointer.city.leave_lid(id, false):
+			_shut_at = Time.get_ticks_msec()
+			_press.clear()
+			buzz(0.4, last)
+			closed_by_hand.emit()
+
+
+## Not far enough: the lid goes up again.
+func _stop_push() -> void:
+	if _push.is_empty():
+		return
+	var id: int = _push.values()[0].hit.id
+	_push = {}
+	pointer.city.leave_lid(id, pointer.city.is_selected(id))
+
+
 func _update_touch(delta: float, entering: bool) -> void:
+	for hand: XRController3D in _carry.keys():
+		if not hand.get_is_active():
+			_put_card(hand)
+	_update_push(entering or _grab[&"left"] or _grab[&"right"])
 	if not _lid.is_empty():
 		_pull_lid(delta)
 	for hand in _hands:
@@ -155,10 +267,71 @@ func _update_touch(delta: float, entering: bool) -> void:
 			hit = _feel_block(hand, TOUCH)
 		var before: int = _touch.get(hand, {}).get("id", -1)
 		_touch[hand] = hit
+		_feel_press(hand, hit, before, delta)
 		if hit.get("id", -1) != before:
 			touched.emit(hit)
 			if not hit.is_empty():
 				buzz(0.25, hand)
+
+
+## Pushing a finger on a closed block opens it, no button needed.
+func _feel_press(hand: XRController3D, hit: Dictionary, before: int, delta: float) -> void:
+	var id: int = hit.get("id", -1)
+	if id < 0 or id != before:
+		_press.erase(hand)
+		# only a new touch counts, not the end of the movement that closed it
+		if id >= 0 and Time.get_ticks_msec() - _shut_at >= REST_MS:
+			var inward := pointer.city.anchor_of(id) - _tip_of(hand)
+			inward.y = 0.0
+			_press[hand] = { "from": _tip_of(hand), "time": 0.0, "inward": inward.normalized() }
+		return
+	if not _lid.is_empty() or _carry.has(hand) or _push.has(hand) or pointer.city.is_selected(id):
+		# this touch was for something else, so it never opens a block any more
+		_press.erase(hand)
+	if not _press.has(hand):
+		return
+	var one: Dictionary = _press[hand]
+	one.time += delta
+	var moved := _tip_of(hand) - (one.from as Vector3)
+	if one.time > PRESS_LONGEST:
+		one.time = 0.0
+		one.from = _tip_of(hand)
+		return
+	if one.time < PRESS_SECONDS or maxf(-moved.y, moved.dot(one.inward)) < PRESS:
+		return
+	# the fingertip has to be really in it, near is not enough
+	if pointer.city.touch(_tip_of(hand), 0.0).get("id", -1) != id:
+		return
+	_press.erase(hand)
+	if pointer.city.take_lid(hit) < 0.0:
+		return
+	pointer.city.leave_lid(id, true)
+	_was_away.clear()
+	buzz(0.4, hand)
+	opened.emit(hit)
+
+
+## Grip on a card moves it: with the line of the right hand, or with a hand that is on the card.
+func _take_card(hand: XRController3D) -> bool:
+	var ahead := pointer.panel_ahead() if hand == right else null
+	_carry_by_line[hand] = ahead != null and ahead.take(pointer)
+	if _carry_by_line[hand]:
+		_carry[hand] = ahead
+	else:
+		for panel in pointer.panels:
+			if hand.get_is_active() and panel.is_near(_tip_of(hand), CARD_NEAR) and panel.take(hand):
+				_carry[hand] = panel
+				break
+	if not _carry.has(hand):
+		return false
+	buzz(0.3, hand)
+	return true
+
+
+func _put_card(hand: XRController3D) -> void:
+	if _carry.has(hand):
+		_carry[hand].put_down(pointer if _carry_by_line.get(hand, false) else hand)
+		_carry.erase(hand)
 
 
 ## Gives false when there is nothing to open here, then the button does its normal work.
@@ -166,13 +339,22 @@ func _take_lid(hand: XRController3D, button: String) -> bool:
 	if not _lid.is_empty():
 		return _lid.hand == hand
 	# this hand holds the world, or is busy with a button on a panel
-	if _grab[&"left" if hand == left else &"right"] or (hand == right and pointer.on_panel()):
+	if _grab[&"left" if hand == left else &"right"]:
 		return false
 	var hit: Dictionary = _touch.get(hand, {})
+	if _push.has(hand):
+		hit = _push[hand].hit
+	if hit.is_empty() and hand.get_is_active():
+		hit = _feel_lid(hand)
 	if hit.is_empty() and hand.get_is_active():
 		hit = _feel_block(hand, TAKE)
+	# the card hangs close to the open block, so a hand on that block wins from the card behind it
+	var on_open: bool = not hit.is_empty() and hit.id == pointer.city.open_id()
+	if hand == right and pointer.on_panel() and not on_open:
+		return false
 	if hit.is_empty():
 		return false
+	_push = {}
 	var amount: float = pointer.city.take_lid(hit)
 	if amount < 0.0:
 		return false
@@ -203,6 +385,9 @@ func _pull_lid(delta: float) -> void:
 ## Other folder or new numbers: what the hands knew means nothing now.
 func forget() -> void:
 	_lid = {}
+	_push = {}
+	_was_away.clear()
+	_press.clear()
 	_touch.clear()
 
 
@@ -214,7 +399,7 @@ func _leave_lid(cancelled: bool = false) -> void:
 	_lid = {}
 	var was_open: bool = held.start > 0.5
 	if cancelled:
-		pointer.city.leave_lid(held.hit.id, was_open)
+		pointer.city.leave_lid(held.hit.id, was_open and pointer.city.is_selected(held.hit.id))
 		return
 	# an open one closes when you take it again, unless you pulled it up
 	var open: bool = not was_open or held.way > PULL_MORE
@@ -323,6 +508,8 @@ func _on_button(button: String, hand: XRController3D) -> void:
 		return
 	match button:
 		"grip_click":
+			if _take_card(hand):
+				return
 			_grab[&"left" if hand == left else &"right"] = true
 		"trigger_click":
 			if hand == right:
@@ -337,6 +524,8 @@ func _on_button(button: String, hand: XRController3D) -> void:
 
 
 func _on_release(button: String, hand: XRController3D) -> void:
+	if button == "grip_click":
+		_put_card(hand)
 	if button in ["grip_click", "trigger_click"] and _lid.get("hand") == hand:
 		if button == _lid.button:
 			_leave_lid()

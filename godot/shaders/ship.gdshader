@@ -12,6 +12,8 @@ uniform float bumpy = 0.0;
 uniform float cloth = 0.0;
 uniform float sea_level = -5.0;
 uniform vec3 moon_way = vec3(0.0, 1.0, 0.0);
+uniform float flash = 0.0;
+uniform vec3 flash_from = vec3(0.0);
 uniform vec3 lamps[4];
 uniform vec3 lamp : source_color = vec3(1.0, 0.55, 0.20);
 varying vec3 spot;
@@ -53,6 +55,9 @@ void fragment() {
 	vec3 light = vec3(0.95, 1.0, 1.02) * (moon * 1.5 + through * 0.75);
 	light += mix(vec3(0.045, 0.055, 0.060), vec3(0.17, 0.21, 0.225), n.y * 0.5 + 0.5);
 	light += vec3(0.16, 0.19, 0.20) * max(dot(n, normalize(vec3(eye.x, 0.55, eye.z))), 0.0);
+	// hard light from above when the lightning strikes, also through the sails
+	float burn = dot(n, normalize(flash_from - spot));
+	light += vec3(1.55, 1.75, 2.10) * flash * (3.0 * max(burn * 0.75 + 0.25, 0.0) + 1.8 * cloth * max(-burn, 0.0) + 0.9);
 	vec3 warm = vec3(0.0);
 	for (int k = 0; k < 4; k++) {
 		vec3 to = lamps[k] - inside;

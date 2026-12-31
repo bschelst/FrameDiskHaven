@@ -7,6 +7,10 @@ render_mode unshaded, cull_front, shadows_disabled, fog_disabled;
 #include "air.gdshaderinc"
 uniform vec3 cloud : source_color = vec3(0.105, 0.135, 0.145);
 uniform vec3 moon_way = vec3(0.0, 1.0, 0.0);
+// the lightning: how bright, and both ends of it in the world
+uniform float flash = 0.0;
+uniform vec3 flash_low = vec3(0.0);
+uniform vec3 flash_high = vec3(0.0, 1.0, 0.0);
 varying vec3 way;
 
 void vertex() {
@@ -29,6 +33,14 @@ vec3 above(vec3 look) {
 void fragment() {
 	vec3 look = normalize(way);
 	vec3 back = look.y > 0.0 ? above(look) : air(look);
+	if (flash > 0.0) {
+		float to_top = max(dot(look, normalize(flash_high)), 0.0);
+		float to_mast = max(dot(look, normalize(flash_low)), 0.0);
+		// it burns inside the clouds, so they get light and the open sky nearly not
+		float thick = look.y > 0.0 ? clouds(look) : 0.0;
+		vec3 burn = vec3(0.60, 0.74, 1.0) * (pow(to_top, 26.0) * 0.75 + pow(to_top, 5.0) * 0.22 + 0.035);
+		back += flash * (burn * (0.12 + 0.88 * thick) + vec3(0.05, 0.065, 0.09) * pow(to_mast, 8.0));
+	}
 	// just enough noise to hide the bands in the dark colours
 	float noise = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	ALBEDO = max(back + (noise - 0.5) / 700.0, vec3(0.0));

@@ -103,6 +103,17 @@ func set_amount(value: float) -> void:
 	_look.set_shader_parameter("open", amount)
 
 
+## Does this point touch the lid itself, where it is now? World space, `spare` in the size of the block.
+func is_at_lid(point: Vector3, spare: float) -> bool:
+	var at := _lid.global_transform.affine_inverse() * point
+	return absf(at.x) < _wide * 0.5 + spare and at.y > -spare and at.y < _wide * LID_THICK + spare and at.z > -spare and at.z < _wide + spare
+
+
+## From the hinge to you, the way an open lid falls.
+func lid_way() -> Vector3:
+	return (_lid.get_parent_node_3d().global_basis.z).normalized()
+
+
 ## Goes on from where it is. Gives the tween, so you can wait for it.
 func move_to(goal: float) -> Tween:
 	stop()

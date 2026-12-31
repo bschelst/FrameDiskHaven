@@ -16,6 +16,10 @@ uniform vec3 cloud : source_color = vec3(0.150, 0.185, 0.195);
 uniform vec3 lantern_front = vec3(0.0);
 uniform vec3 lantern_back = vec3(0.0);
 uniform vec3 lamp : source_color = vec3(1.0, 0.56, 0.20);
+// the lightning: how bright, and both ends of it in the world
+uniform float flash = 0.0;
+uniform vec3 flash_low = vec3(0.0);
+uniform vec3 flash_high = vec3(0.0, 1.0, 0.0);
 uniform vec3 moonlight : source_color = vec3(0.92, 0.94, 0.88);
 
 varying vec2 calm_place;
@@ -101,6 +105,20 @@ void fragment() {
 	// a bit of white along the hull
 	foam = max(foam, (1.0 - smoothstep(2.5, 5.5, beside)) * smoothstep(0.35, 0.8, one.a + two.a * 0.6));
 	colour = mix(colour, vec3(0.27, 0.31, 0.315) * (0.45 + 0.75 * side), foam * 0.8);
+
+	if (flash > 0.0) {
+		// the bolt is a line, so its mirror picture on the waves is one too
+		vec3 a = normalize(flash_low - spot);
+		vec3 b = normalize(flash_high - spot);
+		vec3 middle = normalize(a + b);
+		float off = dot(mirror, normalize(cross(a, b) + vec3(0.00001, 0.0, 0.0)));
+		float on_line = smoothstep(dot(middle, b) - 0.08, dot(middle, b) + 0.01, dot(mirror, middle));
+		vec3 white = vec3(0.70, 0.82, 1.0);
+		colour += white * flash * on_line * (exp(-off * off * 900.0) * 1.3 + exp(-off * off * 30.0) * 0.10);
+		vec2 to = flash_low.xz - spot.xz;
+		float lit = 1.0 / (1.0 + 0.0009 * dot(to, to));
+		colour += white * flash * lit * (0.035 + 0.16 * shine * thick + crest * 0.55 * max(dot(up, a), 0.0) + 0.25 * foam);
+	}
 
 	// mist hides the end
 	colour = mix(colour, air(look), smoothstep(0.962, 0.994, 1.0 + look.y));

@@ -27,6 +27,7 @@ func _ready() -> void:
 	var sheet := UiKit.sheet(32)
 	sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(sheet)
+	add_child(UiKit.handle())
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 12)
 	sheet.add_child(body)
@@ -35,6 +36,7 @@ func _ready() -> void:
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_title)
 	var close := UiKit.button("Close", 28, func() -> void: closed.emit())
+	close.name = "Close"
 	close.custom_minimum_size.x = 150.0
 	top.add_child(close)
 	body.add_child(top)

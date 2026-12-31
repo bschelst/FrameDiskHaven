@@ -22,13 +22,6 @@ const JUMP_ONE_IN := 4
 
 enum Mood { SWIM, SURFACE, DIVE, JUMP }
 
-## The same waves as in waves.gdshaderinc.
-const WAVES: Array[Vector4] = [
-	Vector4(0.34, 0.94, 31.0, 0.36), Vector4(0.67, 0.74, 21.7, 0.23), Vector4(-0.12, 0.99, 15.1, 0.17),
-	Vector4(0.83, 0.56, 11.3, 0.105), Vector4(-0.42, 0.91, 8.3, 0.075), Vector4(0.50, 0.87, 5.9, 0.050),
-	Vector4(0.09, 1.00, 4.1, 0.030)
-]
-
 
 class Swimmer:
 	var node: MeshInstance3D
@@ -97,14 +90,6 @@ func jump() -> void:
 			return
 
 
-static func water_height(at: Vector3, clock: float) -> float:
-	var sum := 0.0
-	for wave in WAVES:
-		var k := TAU / wave.z
-		sum += cos(k * (wave.x * at.x + wave.y * at.z) - sqrt(9.81 * k) * clock) * wave.w
-	return sum
-
-
 ## A place on the water, about where you look.
 func _somewhere() -> Vector3:
 	var eye := get_viewport().get_camera_3d()
@@ -139,7 +124,7 @@ func _move(one: Swimmer, delta: float, clock: float) -> void:
 	var way := one.goal - at
 	if Vector2(way.x, way.z).length() < 1.2:
 		one.goal = _somewhere()
-	var water := sea_level + water_height(at, clock)
+	var water := sea_level + Waves.height(at, clock)
 	var wet := at.y < water
 	# steer slow, that makes the nice wide bends
 	var wish := clampf(angle_difference(one.heading, atan2(way.x, way.z)), -TURN_MOST, TURN_MOST) if wet else 0.0

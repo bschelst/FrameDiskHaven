@@ -423,6 +423,23 @@ func touch(point: Vector3, reach: float) -> Dictionary:
 	return {}
 
 
+## The block that stands open now, or -1. One that is still moving does not count.
+func open_id() -> int:
+	return _open.id if _open and _open.id == _selected and _open.amount > 0.95 else -1
+
+
+func is_selected(id: int) -> bool:
+	return id >= 0 and id == _selected
+
+
+## Does this point touch the lid of the open block? World space, `spare` in metres of your room.
+func touch_lid(point: Vector3, spare: float) -> Dictionary:
+	var size := maxf(global_basis.get_scale().x, 0.001)
+	if _open == null or not _open.is_at_lid(point, spare / size):
+		return {}
+	return { "id": _open.id, "is_dir": false, "folder": _open.folder, "index": _open.index, "point": point, "distance": 0.0, "way": _open.lid_way(), "wide": _open._wide * size }
+
+
 ## A hand takes the lid. Gives how far it is open already, or -1 when there is no such block.
 func take_lid(hit: Dictionary) -> float:
 	if _open == null or _open.id != hit.get("id", -1):
@@ -430,6 +447,13 @@ func take_lid(hit: Dictionary) -> float:
 			return -1.0
 	_open.stop()
 	return _open.amount
+
+
+## Like pull_lid, for a lid that nobody took. Stops the movement it was busy with.
+func hold_lid(id: int, amount: float) -> void:
+	if _open and _open.id == id:
+		_open.stop()
+		_open.set_amount(amount)
 
 
 func pull_lid(id: int, amount: float) -> void:

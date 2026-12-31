@@ -20,6 +20,8 @@ var line_start := Vector3.ZERO:
 			_seen_from = Transform3D()
 
 var _panel: Panel3D
+var _held: Panel3D
+var _pixel := Vector2.ZERO
 var _hit: Dictionary = {}
 var _line := MeshInstance3D.new()
 var _dot := MeshInstance3D.new()
@@ -55,7 +57,10 @@ func _ready() -> void:
 
 ## Looks along the -Z of this node.
 func update() -> void:
+	if _held and not _held.is_held_by(self):
+		_held = null
 	if not active:
+		_put_down()
 		_leave_panel()
 		_hit = {}
 		_seen_from = Transform3D()
@@ -81,7 +86,8 @@ func update() -> void:
 		_leave_panel()
 		_panel = best
 	if _panel:
-		_panel.point_at(found.pixel)
+		_pixel = found.pixel
+		_panel.point_at(_pixel)
 		_set_hit({})
 	else:
 		found = city.pick(origin, along)
@@ -92,19 +98,24 @@ func update() -> void:
 func press() -> void:
 	_seen_from = Transform3D()
 	update()
-	if _panel:
+	if _panel and _panel.is_bar(_pixel) and _panel.take(self):
+		_held = _panel
+	elif _panel:
 		_panel.press(true)
 	else:
 		selected.emit(_hit)
 
 
 func release() -> void:
-	if _panel:
+	if _held:
+		_put_down()
+	elif _panel:
 		_panel.press(false)
 
 
 ## Lets go without a click.
 func cancel() -> void:
+	_put_down()
 	_leave_panel()
 	_seen_from = Transform3D()
 
@@ -120,6 +131,21 @@ func wheel(up: bool) -> bool:
 
 func on_panel() -> bool:
 	return _panel != null
+
+
+## The panel that you point at now, or null.
+func panel_ahead() -> Panel3D:
+	return _panel
+
+
+func is_holding() -> bool:
+	return _held != null
+
+
+func _put_down() -> void:
+	if _held:
+		_held.put_down(self)
+	_held = null
 
 
 func _set_hit(hit: Dictionary) -> void:

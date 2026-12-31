@@ -4,6 +4,8 @@ extends Node3D
 ## Everything far behind the folders: sky, clouds, moon, stars, a sea with waves, a pirate ship and sometimes a fish.
 ## Only the sea moves well visible. A background that turns makes people sick in VR.
 
+signal thunder(place: Vector3)
+
 const BOATS := 9
 # so far is the water below the floor
 const SEA_DEEP := 5.0
@@ -26,6 +28,8 @@ var _sea_look := _look(preload("res://shaders/sea.gdshader"))
 var _moon := MeshInstance3D.new()
 var _pirates := PirateShip.new()
 var _fish := Fish.new()
+var _lightning := Lightning.new()
+var _lit := false
 var _moon_way := Vector3.UP
 
 
@@ -42,6 +46,8 @@ func _ready() -> void:
 	_pirates.sea_level = -SEA_DEEP
 	_fish.sea_level = -SEA_DEEP
 	add_child(_pirates)
+	_pirates.add_child(_lightning)
+	_lightning.struck.connect(thunder.emit)
 	add_child(_fish)
 	_move_moon()
 	_move_ship()
@@ -57,6 +63,8 @@ func _process(delta: float) -> void:
 	_move_moon()
 	_move_ship()
 	_fish.swim(delta, _clock, _moon_way)
+	_lightning.advance(delta)
+	_light_up()
 
 
 func _move_ship() -> void:
@@ -65,8 +73,27 @@ func _move_ship() -> void:
 	_sea_look.set_shader_parameter("lantern_front", _pirates.transform * PirateShip.LAMPS[3])
 
 
+## The light of the lightning on the clouds, the water and the ship.
+func _light_up() -> void:
+	var flash := _lightning.flash
+	if flash <= 0.0 and not _lit:
+		return
+	_lit = flash > 0.0
+	var places := _lightning.light_places()
+	for look: ShaderMaterial in [_sky_look, _sea_look]:
+		look.set_shader_parameter("flash", flash)
+		look.set_shader_parameter("flash_low", places[0])
+		look.set_shader_parameter("flash_high", places[1])
+	_pirates.light_up(flash, places[0].lerp(places[1], 0.25))
+
+
 ## The boats are there when wanted, and time stands still when nobody looks.
-func run(wanted: bool, asleep: bool) -> void:
+func run(wanted: bool, asleep: bool, storm: bool) -> void:
+	_lightning.enabled = storm
+	if _lightning.is_striking() and not (wanted and storm and not asleep):
+		# else the flash stays on while the time stands still
+		_lightning.calm()
+		_light_up()
 	_ships.visible = wanted
 	_fish.visible = wanted
 	set_process(wanted and not asleep)

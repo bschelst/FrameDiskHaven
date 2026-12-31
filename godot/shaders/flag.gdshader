@@ -4,6 +4,7 @@ render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
 
 #include "far_depth.gdshaderinc"
 uniform float clock = 0.0;
+uniform float flash = 0.0;
 uniform sampler2D skin : source_color, filter_linear_mipmap_anisotropic;
 varying float fold;
 
@@ -17,5 +18,5 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = texture(skin, UV).rgb * (0.42 + 0.20 * fold * UV.x);
+	ALBEDO = texture(skin, UV).rgb * (0.42 + 0.20 * fold * UV.x + 1.4 * flash);
 }

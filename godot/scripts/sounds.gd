@@ -1,12 +1,15 @@
 # Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name Sounds
 extends Node3D
-## Short tones, made at the start. No sound files needed.
+## Short tones, made at the start, and the thunder from a file (scripts/make_thunder.py).
 
 const RATE := 22050
+const THUNDER_LATE := 0.35
 
 var enabled := true
 var _player := AudioStreamPlayer3D.new()
+var _far := AudioStreamPlayer3D.new()
+var _storm := 0
 var _tones: Dictionary[StringName, AudioStreamWAV] = {}
 
 
@@ -14,6 +17,11 @@ func _ready() -> void:
 	_player.unit_size = 4.0
 	_player.volume_db = -14.0
 	add_child(_player)
+	# you hear where it comes from, but it does not get softer with the distance
+	_far.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+	_far.volume_db = -11.0
+	_far.stream = preload("res://sounds/thunder.wav")
+	add_child(_far)
 	_tones[&"point"] = _tone([1320.0], 0.03)
 	_tones[&"select"] = _tone([660.0, 990.0], 0.13)
 	_tones[&"enter"] = _tone([220.0, 330.0, 495.0], 0.45)
@@ -26,6 +34,22 @@ func play(which: StringName, at: Vector3) -> void:
 	_player.global_position = at
 	_player.stream = _tones[which]
 	_player.play()
+
+
+## A bit after the light, like the real one.
+func thunder(at: Vector3) -> void:
+	var mine := _storm
+	await get_tree().create_timer(THUNDER_LATE).timeout
+	if mine != _storm or not enabled:
+		return
+	_far.global_position = at
+	_far.play()
+
+
+## Stops the thunder, also the one that still has to come.
+func hush() -> void:
+	_storm += 1
+	_far.stop()
 
 
 func _tone(notes: Array[float], seconds: float) -> AudioStreamWAV:

@@ -41,6 +41,7 @@ func _ready() -> void:
 	var sheet := UiKit.sheet(30)
 	sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(sheet)
+	add_child(UiKit.handle())
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 8)
 	sheet.add_child(body)

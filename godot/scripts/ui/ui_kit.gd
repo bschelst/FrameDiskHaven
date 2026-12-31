@@ -75,3 +75,16 @@ static func button(content: String, font_size: int, action: Callable) -> Button:
 	made.pressed.connect(action)
 	return made
 
+
+
+## The little bar in the upper edge that says: you can move this.
+static func handle() -> ColorRect:
+	var made := ColorRect.new()
+	made.color = Palette.DIM
+	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	made.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	made.offset_left = -60.0
+	made.offset_right = 60.0
+	made.offset_top = 12.0
+	made.offset_bottom = 18.0
+	return made

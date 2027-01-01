@@ -10,7 +10,9 @@
 [![Steam Frame and Linux](https://img.shields.io/badge/runs%20on-Steam%20Frame%20%7C%20Linux-555?logo=steam)](https://github.com/bschelst/FrameDiskHaven#install-on-the-steam-frame)
 [![MIT license](https://img.shields.io/github/license/bschelst/FrameDiskHaven?color=555)](https://github.com/bschelst/FrameDiskHaven/blob/main/LICENSE)
 
-Fly through your disk in VR. Every folder is a floating disc, every file is a tower on it. The higher the tower, the bigger the file. Made for the Steam Frame, and it also works on a normal screen with mouse and keyboard.
+Fly through your disk in VR. Every folder is a floating disc, every file is a tower on it. The higher the tower, the bigger the file. Made for the Steam Frame, and it also works on a normal screen with mouse and keyboard or a controller, so on a Steam Deck too.
+
+**Controls:** [headset](#in-the-headset), [controller or Steam Deck](#with-a-controller), [mouse and keyboard](#with-mouse-and-keyboard)
 
 This is a small app I created just to remind me of the 3D file system browser in Jurassic Park, now on this great Steam Frame device :) The one in the film was a real program, FSN (File System Navigator) from Silicon Graphics.
 
@@ -30,7 +32,7 @@ Linux does not store who made a file. It stores who owns it, so that is what you
 
 ![The card with all details of a photo](docs/photos/file-card.jpg)
 
-Around you is a sea at night with moving clouds, a pirate ship and a few fish. Very now and then lightning strikes the ship, with thunder. If bright flashes bother you, turn off the setting "Lightning". The setting "Moving background" stops all of it: the movement, the fish and the lightning.
+Around you is a sea at night with moving clouds, a pirate ship and a few fish. Every now and then lightning strikes the ship, with thunder. If bright flashes bother you, turn off the setting "Lightning". The setting "Moving background" stops all of it: the movement, the fish and the lightning.
 
 ![The pirate ship under the moon](docs/photos/ship.jpg)
 
@@ -48,15 +50,15 @@ Kelp, sea grass and anemones move there with the current, between coral, cannons
 
 ![Old files as wrecks on the bottom of the sea](docs/photos/wrecks.jpg)
 
-**Pictures** in a folder come out of their blocks and float around you. A video plays above its own block when you choose it, without sound. For that the system needs `ffmpeg`.
+**Pictures** in a folder come out of their blocks and float around you. Choose one to see it big. A video plays above its own block when you choose it, without sound. For that the system needs `ffmpeg`.
 
 ## First steps
 
 1. Start the app. It reads your home folder first, for a big disk this can take a while.
 2. The disc in the middle is the folder you are in. The discs around it are the folders inside it, the disc above it is the parent.
-3. Point at a disc and pull the right trigger to go in. Press A to go back up.
+3. Point at a disc and choose it to go in: right trigger in the headset, A on a controller, or a click. To go back up: A in the headset, B on a controller, or Backspace.
 4. Open a block to see what the file is. Its card has the buttons View, Run and Open with app.
-5. Press B for the big wall. It has the lists of biggest folders and files, search, bookmarks and settings. Choose a row and you fly to that file.
+5. Open the big wall: B in the headset, X on a controller, or Tab. It has the lists of biggest folders and files, search, bookmarks and settings. Choose a row and you fly to that file.
 
 ![The big wall with the biggest files](docs/photos/big-wall.jpg)
 
@@ -86,25 +88,74 @@ With a mouse, or for a block that is too far away, the card has the button "Move
 
 ## Controls
 
-In the headset:
+| You have | Go to |
+|---|---|
+| Steam Frame or another headset | [In the headset](#in-the-headset) |
+| Steam Deck, Steam Controller or any other controller | [With a controller](#with-a-controller) |
+| Mouse and keyboard | [With mouse and keyboard](#with-mouse-and-keyboard) |
 
-- Right trigger: choose, enter a folder, press a button
-- Finger on a block and push: open it. Grip or trigger works too
-- Point at the card with the details and hold the right grip: move it. It stays there until you reset the view
-- What floats above an open block: hold grip or trigger to take it, let go while you throw
-- One grip in the air: pull the world. Both grips: scale and turn it
-- Left stick: move. Right stick: turn in steps, up and down, or scroll a panel you point at
-- A: parent folder. B, menu or view: big wall on or off. Down on the left D-pad: reset the view
-- On controllers without a D-pad, X resets the view
-- The small panel sits on your left hand. It has buttons for the parent folder, the wall, Step inside, Dive and Pictures
-- In Settings on the big wall: vibration of the controllers, skin of the hands, darker edges while moving, sound, the moving background, the lightning, the weather and the pictures around you
+### In the headset
 
-On a screen:
+![The two Steam Frame controllers, with an arrow from every button to what it does](docs/photos/headset-controllers.jpg)
 
-- Click to choose, hold the right mouse button to look around, wheel to scale or scroll
-- Drag the card with the details at its upper edge to move it
-- W A S D and Q E to move, Shift to go faster
-- Backspace: parent folder. B: back. Tab: big wall on or off. R: reset the view. F: step inside or out. V: dive or come up. Escape: quit
+| Button | Left hand | Right hand |
+|---|---|---|
+| **Stick** | Move | Turn in steps, go up and down, scroll the panel you point at |
+| **Trigger** | Open the block you touch | Choose, enter a folder, press a button |
+| **Grip** in the air | Pull the world | Pull the world |
+| **Both grips** | Scale and turn the world | Scale and turn the world |
+| **A** | | Parent folder |
+| **Menu** / **View** | View: big wall on or off | Menu: big wall on or off |
+| **B** | | Big wall on or off |
+| **D-pad** | Up: big wall on or off. Down: reset the view | |
+
+With your hands:
+
+- Push a finger on a block to open it, push the lid to close it
+- Hold grip or trigger on what floats above an open block to take it, let go while you throw
+- Point at the card with the details and hold the right grip to move it, or take it with any hand that touches it. It stays there until you reset the view
+
+The small panel on your left hand has buttons for the parent folder, the wall, Step inside, Dive and Pictures. On controllers without a D-pad, X resets the view.
+
+### With a controller
+
+![A Steam Controller, with an arrow from every button to what it does](docs/photos/controller.jpg)
+
+This is for a normal screen. The photo shows the Steam Controller from 2026, and the buttons of a Steam Deck do the same. Another controller works too. In Steam, pick a layout of the type "Gamepad". You aim with the cross in the middle of the screen. Did you use the mouse last, then the first A only shows that cross.
+
+| Button | What it does |
+|---|---|
+| **Left stick** | Move. Press it once to go faster, until you let go of the stick |
+| **Right stick** | Turn and aim. Press it to reset the view |
+| **R2** / **L2** | Zoom in / zoom out. On a panel: scroll |
+| **R1** / **L1** | Go up / go down |
+| **A** | Choose. Hold it on the upper edge of a card to drag that card |
+| **B** | Close the card or the picture, step out, or come up. With nothing open: parent folder |
+| **X** | Big wall on or off |
+| **Y** | Step inside or out |
+| **D-pad** | Up: dive or come up. Down: start folder. Left: back. Right: pictures on or off. On a panel, up and down scroll |
+| **View** | Bookmark this folder, or take the bookmark away |
+| **Menu** | Show this list in the app. Press View there to quit |
+
+### With mouse and keyboard
+
+| Key | What it does |
+|---|---|
+| **Click** | Choose. Drag a card at its upper edge to move it |
+| **Right mouse button** | Hold it to look around |
+| **Wheel** | Zoom. On a panel: scroll |
+| **W A S D** or arrows | Move. **Shift** goes faster |
+| **Q** / **E** | Go down / go up |
+| **Backspace** / **B** | Parent folder / back |
+| **Home** | Start folder |
+| **Tab** | Big wall on or off |
+| **F** / **V** | Step inside or out / dive or come up |
+| **R** | Reset the view |
+| **Escape** | Quit |
+
+### Settings
+
+Settings on the big wall has switches for vibration of the controllers, skin of the hands, darker edges while moving, sound, the moving background, the lightning, the weather and the pictures around you.
 
 ## Install on the Steam Frame
 
@@ -173,5 +224,10 @@ The hands come from Godot XR Tools, made by Miodrag Sejic with MakeHuman and giv
 The ship is Dutch Ship Large 02 from Poly Haven, made by James Ray Cock, Rico Cilliers and Nicolò Zubbini, also CC0 (`godot/ship`).
 
 The fish is the Barramundi from the glTF Sample Assets of the Khronos Group, made by Microsoft and CC0 too (`godot/fish`).
+
+The photos with the buttons are from Wikimedia Commons, we cut them and added the arrows and the text. They are not under the MIT license:
+
+- [Steam Frame controllers](https://commons.wikimedia.org/wiki/File:Steam_Frame_controllers.jpg) by Davepape, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Our version `docs/photos/headset-controllers.jpg` has that same license
+- [Steam Controller with Puck](https://commons.wikimedia.org/wiki/File:Steam_Controller_with_Puck.jpg) by Zenphia1, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Our version `docs/photos/controller.jpg` has that same license
 
 The treasure chest, cannon, barrel, goblet, shell and stones are from Poly Haven, made by Rico Cilliers, James Ray Cock, Yann Kervran, Tina, Kuutti Siitonen and Kless Gyzen. The corals and the starfish are scans from Smithsonian Open Access. All of it is CC0, and the list is in `godot/reef/LICENSE.txt`.

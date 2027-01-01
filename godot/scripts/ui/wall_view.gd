@@ -34,6 +34,8 @@ var whole_disk := false
 var focus := 0
 var query := ""
 var open := true
+## On a screen and not in a headset, then there is one more choice.
+var flat := false
 
 var _title: Label
 var _under: Label
@@ -355,12 +357,26 @@ func _fill_options() -> void:
 	_add_choice(grid, "Dark skin on hands", "dark_hands")
 	_add_choice(grid, "Controller vibration", "vibration")
 	_add_choice(grid, "Enter other disks", "cross_mounts")
+	if flat:
+		grid.add_child(_sharpness_button())
 	_options.add_child(grid)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.add_child(UiKit.button("Scan again", 27, func() -> void: rescan.emit()))
 	row.add_child(UiKit.button("Stop the scan", 27, func() -> void: cancel_scan.emit()))
 	_options.add_child(row)
+
+
+## Every press takes the next one.
+func _sharpness_button() -> Button:
+	var all := Settings.SHARPNESS
+	var made := UiKit.button("Sharpness:  %s" % ("4K" if settings.sharpness == 2160 else "%dp" % settings.sharpness), 26, func() -> void:
+		settings.sharpness = all[(all.find(settings.sharpness) + 1) % all.size()]
+		settings.save_file()
+		settings_changed.emit()
+		_fill_options.call_deferred())
+	made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return made
 
 
 func _add_choice(grid: GridContainer, title: String, field: String) -> void:

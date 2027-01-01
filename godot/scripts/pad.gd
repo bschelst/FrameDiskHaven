@@ -17,6 +17,9 @@ const ZOOM := 2.6
 const SCROLL_SECONDS := 0.1
 ## So far the mouse has to go before it takes over. Shaking on a table goes nowhere.
 const MOUSE_LEAST := 6.0
+## After this nobody knows any more where the mouse was.
+const MOUSE_SECONDS := 8.0
+const NOTHING := Vector2i(-1, -1)
 
 var rig: DesktopRig
 var help := PadHelp.new()
@@ -27,6 +30,9 @@ var in_use := false
 var _axes: Dictionary[int, Dictionary] = {}
 var _down: Dictionary[int, Dictionary] = {}
 var _mouse_way := Vector2.ZERO
+var _mouse_moved := -INF
+## The controller and the button that hold something now.
+var _pressing := NOTHING
 var _fast := false
 var _since_scroll := SCROLL_SECONDS
 
@@ -44,8 +50,7 @@ func _notification(what: int) -> void:
 
 
 func let_go() -> void:
-	if _is_down(JOY_BUTTON_A):
-		rig.pointer.cancel()
+	_cancel_press()
 	_axes.clear()
 	_down.clear()
 	_fast = false
@@ -54,8 +59,8 @@ func let_go() -> void:
 func _on_connection(device: int, connected: bool) -> void:
 	if connected:
 		return
-	if _down.get(device, {}).has(JOY_BUTTON_A):
-		rig.pointer.cancel()
+	if _pressing.x == device:
+		_cancel_press()
 	_axes.erase(device)
 	_down.erase(device)
 	if Input.get_connected_joypads().is_empty():
@@ -66,23 +71,27 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadMotion:
 		var move := event as InputEventJoypadMotion
 		_axes.get_or_add(move.device, {})[move.axis] = move.axis_value
-		if absf(move.axis_value) > SURE:
+		# a click at the mouse stays there until you let go
+		if absf(move.axis_value) > SURE and (in_use or _pressing == NOTHING):
 			_use(true, move.device)
 	elif event is InputEventJoypadButton:
 		_on_button(event as InputEventJoypadButton)
-	elif event is InputEventMouseMotion and in_use:
-		_on_mouse((event as InputEventMouseMotion).relative)
+	elif event is InputEventMouseMotion:
+		_mouse_moved = _now()
+		if in_use:
+			_on_mouse((event as InputEventMouseMotion).screen_relative)
 	elif event is InputEventMouseButton:
-		if _is_down(JOY_BUTTON_A):
-			# else this click lets go of what A holds
-			get_viewport().set_input_as_handled()
+		if _pressing != NOTHING:
+			# else this click lets go of what the button holds
+			if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				get_viewport().set_input_as_handled()
 		else:
 			_use(false)
 
 
 ## A thumb on a trackpad must not take over while the other one is busy with a stick or holds a card.
 func _on_mouse(way: Vector2) -> void:
-	if _is_down(JOY_BUTTON_A) or _is_pushed():
+	if _pressing != NOTHING or _is_pushed():
 		_mouse_way = Vector2.ZERO
 		return
 	_mouse_way += way
@@ -136,14 +145,20 @@ func _on_button(event: InputEventJoypadButton) -> void:
 	var which := event.button_index
 	var held: Dictionary = _down.get_or_add(event.device, {})
 	if not event.pressed:
-		var was_down := held.erase(which)
-		if which == JOY_BUTTON_A and was_down:
+		held.erase(which)
+		if _pressing == Vector2i(event.device, which):
+			_pressing = NOTHING
 			rig.pointer.release()
 		return
 	if held.has(which):
 		return
+	# Steam gives a press on the right trackpad as this button. Was it a mouse just now, then it is a click there
+	if which == JOY_BUTTON_RIGHT_STICK and not in_use and _now() - _mouse_moved < MOUSE_SECONDS:
+		held[which] = true
+		_press(event)
+		return
 	# nobody saw yet where the cross is, so the first A only shows it
-	var blind := not in_use and which == JOY_BUTTON_A
+	var blind := not in_use and which in [JOY_BUTTON_A, JOY_BUTTON_RIGHT_STICK]
 	_use(true, event.device)
 	if blind:
 		return
@@ -152,9 +167,8 @@ func _on_button(event: InputEventJoypadButton) -> void:
 		return
 	held[which] = true
 	match which:
-		JOY_BUTTON_A:
-			rig.aim()
-			rig.pointer.press()
+		JOY_BUTTON_A, JOY_BUTTON_RIGHT_STICK:
+			_press(event)
 		JOY_BUTTON_B:
 			rig.cancel.emit()
 		JOY_BUTTON_X:
@@ -162,14 +176,12 @@ func _on_button(event: InputEventJoypadButton) -> void:
 		JOY_BUTTON_Y:
 			rig.step_in.emit()
 		JOY_BUTTON_BACK:
-			rig.bookmark.emit()
+			rig.look(DesktopRig.PITCH, 0.0)
+			rig.reset_view.emit()
 		JOY_BUTTON_START:
 			help.set_open(true)
 		JOY_BUTTON_LEFT_STICK:
 			_fast = not _fast
-		JOY_BUTTON_RIGHT_STICK:
-			rig.look(DesktopRig.PITCH, 0.0)
-			rig.reset_view.emit()
 		JOY_BUTTON_DPAD_LEFT:
 			rig.go_back.emit()
 		JOY_BUTTON_DPAD_RIGHT:
@@ -180,11 +192,30 @@ func _on_button(event: InputEventJoypadButton) -> void:
 			rig.go_start.emit()
 
 
+## The same as the left button of the mouse. One at a time.
+func _press(event: InputEventJoypadButton) -> void:
+	if _pressing != NOTHING:
+		return
+	_pressing = Vector2i(event.device, event.button_index)
+	rig.aim()
+	rig.pointer.press()
+
+
+func _cancel_press() -> void:
+	if _pressing != NOTHING:
+		_pressing = NOTHING
+		rig.pointer.cancel()
+
+
+static func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
 ## With the list of buttons open nothing else may happen behind it.
 func _on_help(which: JoyButton) -> void:
 	if which == JOY_BUTTON_BACK:
 		get_tree().quit()
-	elif which in [JOY_BUTTON_START, JOY_BUTTON_A, JOY_BUTTON_B]:
+	elif which in [JOY_BUTTON_START, JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_RIGHT_STICK]:
 		help.set_open(false)
 
 

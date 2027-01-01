@@ -203,6 +203,7 @@ func _start_xr() -> bool:
 
 func _start_desktop() -> void:
 	desktop_rig = DesktopRig.new()
+	wall_view.flat = true
 	desktop_rig.world = world
 	add_child(desktop_rig)
 	_pointer = desktop_rig.pointer
@@ -311,10 +312,9 @@ func _apply_settings() -> void:
 		xr_rig.set_dark_hands(settings.dark_hands)
 		xr_rig.vibration = settings.vibration
 		_set_refresh_rate()
-	elif settings.battery_saver:
-		Engine.max_fps = 30
 	else:
-		Engine.max_fps = 90
+		desktop_rig.sharpness = settings.sharpness
+		Engine.max_fps = 30 if settings.battery_saver else 90
 
 
 ## Under water nobody sees the harbour, so then it rests.
@@ -572,7 +572,8 @@ func _on_selected(hit: Dictionary) -> void:
 
 func _select(id: int) -> void:
 	overboard.drop()
-	_selected_path = haven.path_of(id)
+	var thrown := deep.net.item_of(id)
+	_selected_path = haven.path_of(id) if thrown.is_empty() else PackedByteArray()
 	info_view.far_from_home = dive.active
 	if dive.active:
 		deep.select(id)
@@ -583,7 +584,10 @@ func _select(id: int) -> void:
 			projector.play(id)
 		else:
 			projector.stop()
-	info_view.show_item(id)
+	if thrown.is_empty():
+		info_view.show_item(id)
+	else:
+		info_view.show_kept(thrown)
 	_place_info(deep.anchor_of(id) if dive.active else city.anchor_of(id))
 	info.set_open(true)
 
@@ -612,15 +616,7 @@ func _close_viewer() -> void:
 
 
 func _place_info(anchor: Vector3) -> void:
-	if info.keeps_place():
-		return
-	var eye := get_viewport().get_camera_3d().global_position
-	# always at arm's length and a bit to the right, so the tower stays in view
-	var along := (anchor - eye).normalized()
-	var side := along.cross(Vector3.UP).normalized()
-	var at := eye + along * clampf(eye.distance_to(anchor) * 0.8, 1.1, 1.35) + side * 0.55
-	at.y = clampf(at.y, eye.y - 0.25, eye.y + 0.15)
-	info.look_at_from_position(at, eye, Vector3.UP, true)
+	CardPlace.put(info, anchor, deep.pick if dive.active else city.pick)
 
 
 func _close_info() -> void:
@@ -648,6 +644,7 @@ func _on_trashed(path: PackedByteArray, problem: String) -> void:
 	if problem != "":
 		overboard.come_back(path)
 		return
+	deep.net.ask()
 	overboard.let_sink(path, path == _selected_path)
 	city.lose(haven.find(path))
 	if path == _selected_path:
@@ -658,7 +655,8 @@ func _on_trashed(path: PackedByteArray, problem: String) -> void:
 
 ## The card shows it again as soon as the new tree is here.
 func _on_returned(path: PackedByteArray, problem: String) -> void:
-	if problem != "" or not info_view.in_trash:
+	deep.net.ask()
+	if problem != "" or not info_view.in_trash or path != info_view.path:
 		return
 	_selected_path = path
 	var id: int = haven.find(path)
@@ -697,16 +695,18 @@ func _on_ranking(kind: int, ids: PackedInt64Array) -> void:
 
 func _ask_wrecks() -> void:
 	haven.ask_ranking(WRECKS, 0, 40)
+	deep.net.ask()
 
 
 func _toggle_inside() -> void:
-	if dive.active or dive.is_moving():
+	if dive.is_moving():
 		return
-	if inside.active:
-		_close_info()
+	_close_info()
+	if dive.active:
+		dive.jump(deep.net.view_from(get_viewport().get_camera_3d().global_transform))
+	elif inside.active:
 		inside.step_out(settings.smooth_flight)
 	else:
-		_close_info()
 		inside.step_in(get_viewport().get_camera_3d().global_transform, settings.smooth_flight)
 
 

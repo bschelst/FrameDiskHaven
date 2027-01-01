@@ -72,10 +72,13 @@ func build(look: Callable, ground_at: Callable, dice: RandomNumberGenerator) -> 
 		_taken.append(_circle(spot, 0.9))
 	for spot in BARRELS:
 		_taken.append(_circle(spot, 0.45))
+	_taken.append(_circle(Vector3(TrashNet.SPOT.x, TrashNet.SPOT.y, 0.0), TrashNet.WIDE + 0.1))
 	_add_stones()
 	_add_cannons()
 	_add_barrels()
 	_add_chests()
+	var net := around(TrashNet.SPOT.x, TrashNet.SPOT.y)
+	darken(net.x, net.z, 1.9, Color(0.03, 0.05, 0.05, 0.7))
 	_add_small_things()
 	_meshes.clear()
 
@@ -321,6 +324,16 @@ func _add_chests() -> void:
 		_add_goblets(chest.node)
 		chests.append(chest)
 	_add_coins(coins)
+
+
+## One without gold that never opens, for the trash.
+func add_closed_chest(parent: Node3D) -> Array[MeshInstance3D]:
+	var look := _skin("chest")
+	var made: Array[MeshInstance3D] = []
+	for part: Dictionary in _parts("chest"):
+		if not part.name.contains("handle"):
+			made.append(_add(part.mesh, look, part.at, -1.0, parent))
+	return made
 
 
 func _lying(wild: float) -> Basis:

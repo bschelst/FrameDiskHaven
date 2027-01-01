@@ -19,6 +19,7 @@ pub mod search;
 pub mod space;
 pub mod text;
 pub mod trash;
+pub mod trash_list;
 pub mod watch;
 
 pub use class::FileClass;

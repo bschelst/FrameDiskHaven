@@ -10,6 +10,7 @@ const SECONDS := 3.6
 ## The moment in the movement where the water closes above you.
 const SWITCH := 0.42
 const SINK := 5.0
+const JUMP_SECONDS := 0.3
 const FASTER := 1.5
 const FURTHEST := 36.0
 const HEAD_ROOM := 0.9
@@ -74,6 +75,16 @@ func _start(smooth: bool, down: bool) -> void:
 	var begin := world.global_position.y - _home.origin.y if down else 0.0
 	_motion.tween_method(_move.bind(down, begin, deep.position.y), from, 1.0 - from, SECONDS)
 	_motion.finished.connect(_finish.bind(down))
+
+
+## To another place under water. You see nothing for a moment, so nobody gets sick of it.
+func jump(to: Transform3D) -> void:
+	if not active or is_moving():
+		return
+	_motion = create_tween()
+	_motion.tween_method(_show_veil, 0.0, 1.0, JUMP_SECONDS)
+	_motion.tween_callback(func() -> void: deep.transform = to)
+	_motion.tween_method(_show_veil, 1.0, 0.0, JUMP_SECONDS)
 
 
 ## 0 is above the water, 1 is on the bottom.

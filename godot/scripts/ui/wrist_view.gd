@@ -75,8 +75,9 @@ func show_folder(info: Dictionary, saved: bool, at_start: bool) -> void:
 
 ## What the buttons for the trips say now.
 func show_trip(inside: bool, can_enter: bool, under: bool, pictures_on: bool) -> void:
-	_inside.text = "Step out" if inside else "Step inside"
-	_inside.disabled = not inside and not can_enter
+	# nothing to step in under water, there it brings you to the trash
+	_inside.text = "Trash" if under else ("Step out" if inside else "Step inside")
+	_inside.disabled = not inside and not can_enter and not under
 	_dive.text = "Surface" if under else "Dive"
 	_pictures.set_pressed_no_signal(pictures_on)
 

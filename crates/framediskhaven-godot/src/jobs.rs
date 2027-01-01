@@ -17,6 +17,7 @@ use framediskhaven_core::scan::{lower_priority, scan, Event, Options, Progress};
 use framediskhaven_core::search::search;
 use framediskhaven_core::space::{space, Space};
 use framediskhaven_core::trash::{Ticket, Trash, Trashed};
+use framediskhaven_core::trash_list::{self, Contents};
 use framediskhaven_core::watch::Changes;
 use framediskhaven_core::{index, patch, CoreError, FileClass, NodeId, Tree};
 
@@ -26,7 +27,7 @@ pub enum Ranking {
     Files,
     OldFiles,
     Recent,
-    /// The same as OldFiles, with its own number so the wall does not take the answer.
+    /// OldFiles without the trash, with its own number so the wall does not take the answer.
     Wrecks,
 }
 
@@ -84,6 +85,11 @@ pub enum Request {
     PutBack {
         trashed: Trashed,
     },
+    /// What is in the trash, also of the disk of `near`. Changes nothing.
+    TrashList {
+        near: Option<PathBuf>,
+        limit: usize,
+    },
 }
 
 pub enum Reply {
@@ -137,6 +143,7 @@ pub enum Reply {
         trashed: Trashed,
         result: Result<(), String>,
     },
+    TrashList(Contents),
     Refreshed {
         generation: u64,
         tree: Option<Arc<Tree>>,
@@ -150,10 +157,12 @@ pub fn now() -> i64 {
 pub struct Jobs {
     requests: Option<Sender<Request>>,
     file_requests: Option<Sender<Request>>,
+    trash_requests: Option<Sender<Request>>,
     replies: Receiver<Reply>,
     reply_to: Sender<Reply>,
     worker: Option<JoinHandle<()>>,
     file_worker: Option<JoinHandle<()>>,
+    trash_worker: Option<JoinHandle<()>>,
     scanner: Option<JoinHandle<()>>,
     refresher: Option<JoinHandle<()>>,
     cancel_scan: Arc<AtomicBool>,
@@ -176,13 +185,17 @@ impl Jobs {
         let (requests, worker) = answering("fdh-worker", &reply_to, &stop);
         // apart, so a file on a disk that hangs does not stop the rankings and the search
         let (file_requests, file_worker) = answering("fdh-files", &reply_to, &stop);
+        // a big folder in the trash takes a while to count
+        let (trash_requests, trash_worker) = answering("fdh-trash", &reply_to, &stop);
         Self {
             requests: Some(requests),
             file_requests: Some(file_requests),
+            trash_requests: Some(trash_requests),
             replies,
             reply_to,
             worker,
             file_worker,
+            trash_worker,
             scanner: None,
             refresher: None,
             cancel_scan: Arc::new(AtomicBool::new(false)),
@@ -192,8 +205,12 @@ impl Jobs {
     }
 
     pub fn ask(&self, request: Request) {
-        let reads_tree = matches!(request, Request::Rank { .. } | Request::Classes { .. } | Request::Search { .. });
-        if let Some(tx) = if reads_tree { &self.requests } else { &self.file_requests } {
+        let lane = match request {
+            Request::Rank { .. } | Request::Classes { .. } | Request::Search { .. } => &self.requests,
+            Request::TrashList { .. } => &self.trash_requests,
+            _ => &self.file_requests,
+        };
+        if let Some(tx) = lane {
             let _ = tx.send(request);
         }
     }
@@ -264,9 +281,16 @@ impl Drop for Jobs {
         self.cancel_refresh.store(true, Ordering::Relaxed);
         self.requests = None;
         self.file_requests = None;
+        self.trash_requests = None;
         // a thread can hang on a network disk that is gone, that may not stop us from closing
         let until = Instant::now() + Duration::from_secs(1);
-        let all = [self.worker.take(), self.file_worker.take(), self.scanner.take(), self.refresher.take()];
+        let all = [
+            self.worker.take(),
+            self.file_worker.take(),
+            self.trash_worker.take(),
+            self.scanner.take(),
+            self.refresher.take(),
+        ];
         for thread in all.into_iter().flatten() {
             while !thread.is_finished() && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(5));
@@ -338,7 +362,8 @@ fn answer(request: Request) -> Option<Reply> {
             let ids = match kind {
                 Ranking::Folders => rank::biggest_folders(&tree, scope, limit, true),
                 Ranking::Files => rank::biggest_files(&tree, scope, limit),
-                Ranking::OldFiles | Ranking::Wrecks => rank::old_big_files(&tree, scope, limit, now()),
+                Ranking::OldFiles => rank::old_big_files(&tree, scope, limit, now()),
+                Ranking::Wrecks => wrecks(&tree, scope, limit),
                 Ranking::Recent => rank::changed_this_week(&tree, scope, limit, now()),
             };
             Reply::Rank { generation, kind, ids }
@@ -366,7 +391,19 @@ fn answer(request: Request) -> Option<Reply> {
             let result = with_trash(|trash| trash.put_back(&trashed));
             Reply::PutBack { trashed, result }
         }
+        Request::TrashList { near, limit } => {
+            let found = Trash::of_user().map(|trash| trash_list::list(&trash, near.as_deref(), limit));
+            Reply::TrashList(found.unwrap_or_default())
+        }
     })
+}
+
+/// Old files, without what is in the trash: that lies in its own place.
+fn wrecks(tree: &Tree, scope: NodeId, limit: usize) -> Vec<NodeId> {
+    let trash = Trash::of_user();
+    let thrown = |id: &NodeId| tree.path(*id).is_some_and(|path| trash.as_ref().is_some_and(|t| t.holds(&path)));
+    let old = rank::old_big_files(tree, scope, rank::MAX_ROWS, now());
+    old.into_iter().filter(|id| !thrown(id)).take(limit).collect()
 }
 
 fn with_trash<T>(work: impl FnOnce(&Trash) -> Result<T, CoreError>) -> Result<T, String> {

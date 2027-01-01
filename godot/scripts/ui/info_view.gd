@@ -45,6 +45,8 @@ var _back: Button
 var _may_go := false
 ## The file is in the trash, and the card only stays to get it back.
 var in_trash := false
+## Where it is in the trash, when you opened this card there.
+var _kept := PackedByteArray()
 var _previewed := false
 var _remark := ""
 var _mark := ColorRect.new()
@@ -102,6 +104,9 @@ func _ready() -> void:
 		made.size_flags_horizontal = Control.SIZE_SHRINK_END
 		made.visible = false
 		body.add_child(made)
+	# high on the card, on a flat screen the lower edge can be out of sight
+	body.move_child(_back, _note.get_index() + 1)
+	_back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_make_buttons()
 	_make_question(body)
 	haven.preview_ready.connect(_on_preview)
@@ -153,6 +158,7 @@ func _make_question(body: VBoxContainer) -> void:
 func show_item(item: int) -> void:
 	stop_asking()
 	in_trash = false
+	_kept = PackedByteArray()
 	_back.visible = false
 	id = item
 	path = haven.path_of(item)
@@ -179,6 +185,31 @@ func show_item(item: int) -> void:
 	haven.ask_details(item)
 	if not info.is_dir:
 		haven.ask_preview(item)
+
+
+## Something that is in the trash already. You can only look at it or put it back.
+func show_kept(item: Dictionary) -> void:
+	stop_asking()
+	in_trash = true
+	id = -1
+	path = item.path
+	_kept = item.file
+	_name.text = item.name
+	_size.text = item.size_text if item.complete else "at least " + item.size_text
+	_mark.color = Palette.ACCENT
+	_show_question(false)
+	_only_back(not path.is_empty())
+	var unknown := "Not known"
+	_fill(["Type", "Was in", "Deleted"], ["Folder" if item.is_dir else "File", item.folder if item.folder != "" else unknown, item.deleted if item.deleted != "" else unknown])
+	_say("In the trash" if _back.visible else "In the trash. Nobody wrote down where it was, so use your file manager to get it back.")
+
+
+func _only_back(possible: bool) -> void:
+	_picture.visible = false
+	_text.visible = false
+	for made: Button in [_enter, _view, _open, _run, _there, _trash]:
+		made.visible = false
+	_back.visible = possible
 
 
 func _notes(info: Dictionary) -> String:
@@ -365,18 +396,15 @@ func _on_trashed(which: PackedByteArray, problem: String) -> void:
 	# the old number means nothing any more, and late answers for it may not come on this card
 	id = -1
 	_fill([], [])
-	_picture.visible = false
-	_text.visible = false
-	for made: Button in [_enter, _view, _open, _run, _there, _trash]:
-		made.visible = false
-	_back.visible = true
+	_only_back(true)
 	_say("In the trash. After you close this card you find it in the trash of your file manager.")
 	changed.emit()
 
 
 func _put_back() -> void:
 	_back.visible = false
-	_say("Putting it back" if haven.put_back(path) else "Not possible any more, look in the trash of your file manager")
+	var asked: bool = haven.put_back(path) if _kept.is_empty() else haven.put_back_kept(_kept)
+	_say("Putting it back" if asked else "Not possible any more, look in the trash of your file manager")
 	changed.emit()
 
 

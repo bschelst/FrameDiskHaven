@@ -72,6 +72,7 @@ func _run() -> void:
 	await _test_panel()
 	await _test_help()
 	await _test_lost()
+	_test_sharpness()
 	print("SELFTEST %s" % ("passed" if _failed == 0 else "FAILED: %d" % _failed))
 	get_tree().quit(1 if _failed else 0)
 
@@ -114,8 +115,8 @@ func _test_sticks() -> void:
 	_check("a second controller works too", rig.camera.rotation.y > yaw)
 	await _axis(JOY_AXIS_RIGHT_X, 0.0, 1)
 	place = world.global_position
-	await _tap(JOY_BUTTON_RIGHT_STICK)
-	_check("right stick pressed puts everything back", world.global_position == main.WORLD_HOME and is_equal_approx(rig.camera.rotation.x, DesktopRig.PITCH) and is_zero_approx(rig.camera.rotation.y))
+	await _tap(JOY_BUTTON_BACK)
+	_check("View puts everything back", world.global_position == main.WORLD_HOME and is_equal_approx(rig.camera.rotation.x, DesktopRig.PITCH) and is_zero_approx(rig.camera.rotation.y))
 
 
 func _test_zoom() -> void:
@@ -128,7 +129,7 @@ func _test_zoom() -> void:
 	await _axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
 	_check("L2 makes it smaller", world.scale.x < size)
 	await _axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
-	await _tap(JOY_BUTTON_RIGHT_STICK)
+	await _tap(JOY_BUTTON_BACK)
 
 
 func _test_choose() -> void:
@@ -158,10 +159,6 @@ func _test_buttons() -> void:
 	_check("X switches the wall", main.wall_view.open != open)
 	await _tap(JOY_BUTTON_X)
 	_check("and back", main.wall_view.open == open)
-	var saved: bool = main.settings.bookmarks.has(main._focus_path)
-	await _tap(JOY_BUTTON_BACK)
-	_check("View makes a bookmark", main.settings.bookmarks.has(main._focus_path) != saved)
-	await _tap(JOY_BUTTON_BACK)
 	var pictures: bool = main.settings.gallery
 	await _tap(JOY_BUTTON_DPAD_RIGHT)
 	_check("D-pad right switches the pictures", main.settings.gallery != pictures)
@@ -204,6 +201,39 @@ func _test_panel() -> void:
 	await _aim_at(wall.global_transform * Vector3(at.x * wall.size_m.x, -at.y * wall.size_m.y, 0.0))
 	await _tap(JOY_BUTTON_A)
 	_check("A presses a button on it", main.wall_view.tab == WallView.Tab.FILES)
+	await _test_trackpad()
+
+
+## Steam gives a press on the right trackpad as the right stick.
+func _test_trackpad() -> void:
+	var rig: DesktopRig = main.desktop_rig
+	var card: Panel3D = main.info
+	main._toggle_wall()
+	main._select(main.haven.find(folder.path_join("docs").to_utf8_buffer()))
+	await _until(func() -> bool: return card.visible and card._open == null)
+	var close := (card.content.find_child("Close", true, false) as Control).get_global_rect().get_center() / Vector2(card.view.size) - Vector2(0.5, 0.5)
+	var at := card.global_transform * Vector3(close.x * card.size_m.x, -close.y * card.size_m.y, 0.0)
+	await _aim_at(at)
+	var looks := rig.camera.rotation
+	await _tap(JOY_BUTTON_RIGHT_STICK)
+	_check("a press on the trackpad closes the card", main._selected_path.is_empty() and rig.camera.rotation.is_equal_approx(looks))
+	main._select(main.haven.find(folder.path_join("docs").to_utf8_buffer()))
+	await _until(func() -> bool: return card.visible and card._open == null)
+	rig.pad._use(false)
+	rig.pad._mouse_moved = Pad._now()
+	await _button(JOY_BUTTON_RIGHT_STICK, true)
+	_check("as a mouse it clicks at the mouse", not rig.pad.in_use and rig.pad._pressing != Pad.NOTHING)
+	await _axis(JOY_AXIS_LEFT_X, 0.9)
+	_check("a stick does not take that click away", not rig.pad.in_use)
+	await _axis(JOY_AXIS_LEFT_X, 0.0)
+	await _button(JOY_BUTTON_RIGHT_STICK, false)
+	_check("and lets go again", rig.pad._pressing == Pad.NOTHING and not rig.pad.in_use)
+	rig.pad._mouse_moved = -INF
+	rig.look(1.45, 0.4)
+	await _tap(JOY_BUTTON_RIGHT_STICK)
+	_check("long after the mouse it first shows the cross", rig.pad.in_use and is_equal_approx(rig.camera.rotation.x, 1.45))
+	main._close_info()
+	main._toggle_wall()
 
 
 func _find_button(from: Node, text: String) -> Button:
@@ -238,7 +268,7 @@ func _test_lost() -> void:
 	await _tap(JOY_BUTTON_LEFT_STICK)
 	_check("it comes back with the first button", rig.pad.in_use)
 	var mouse := InputEventMouseMotion.new()
-	mouse.relative = Vector2(1.0, 0.0)
+	mouse.screen_relative = Vector2(1.0, 0.0)
 	Input.parse_input_event(mouse)
 	await _frames()
 	_check("a mouse that trembles does not count", rig.pad.in_use)
@@ -276,8 +306,31 @@ func _test_lost() -> void:
 	_check("the next one counts", presses[0] == 1)
 
 
+func _test_sharpness() -> void:
+	_check("4K is drawn in 1080 lines", is_equal_approx(DesktopRig.scale_for(2160, 1080), 0.5))
+	_check("a small window is never drawn bigger", DesktopRig.scale_for(800, 1080) == 1.0 and DesktopRig.scale_for(0, 1080) == 1.0)
+	main.wall_view._fill_options()
+	var before: int = main.settings.sharpness
+	var button := _find_button(main.wall_view._options, "Sharpness:  4K")
+	_check("there is a button for it", button != null and before == 2160)
+	if button:
+		button.pressed.emit()
+	_check("it takes the next one", main.settings.sharpness == 800 and main.desktop_rig.sharpness == 800)
+	var again := Settings.new()
+	again.load_file()
+	_check("and it is saved", again.sharpness == 800)
+	var mouse := InputEventMouseMotion.new()
+	mouse.relative = Vector2(10.0, 0.0)
+	mouse.screen_relative = Vector2(100.0, 0.0)
+	var yaw: float = main.desktop_rig._yaw
+	main.desktop_rig._looking = true
+	main.desktop_rig._unhandled_input(mouse)
+	main.desktop_rig._looking = false
+	_check("the mouse turns as fast on every screen", is_equal_approx(yaw - main.desktop_rig._yaw, 0.35))
+
+
 func _slide(way: float) -> void:
 	var mouse := InputEventMouseMotion.new()
-	mouse.relative = Vector2(way, 0.0)
+	mouse.screen_relative = Vector2(way, 0.0)
 	Input.parse_input_event(mouse)
 	await _frames()

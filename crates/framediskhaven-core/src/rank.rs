@@ -8,6 +8,8 @@ use crate::class::FileClass;
 use crate::model::{flag, Kind, Node, NodeId, Tree};
 
 pub const DAY: i64 = 86_400;
+/// Some programs, like flatpak, give their files a date of 1970 or 1980. That is no date, so it is not old either.
+const FIRST_REAL_DATE: i64 = 3_653 * DAY;
 pub const MAX_ROWS: usize = 200;
 
 /// Keeps the n highest, without sorting the whole disk.
@@ -53,7 +55,9 @@ pub fn biggest_files(tree: &Tree, scope: NodeId, limit: usize) -> Vec<NodeId> {
 
 /// Big files that nobody changed for a year.
 pub fn old_big_files(tree: &Tree, scope: NodeId, limit: usize, now: i64) -> Vec<NodeId> {
-    top_files(tree, scope, limit, |n| (n.size > 0 && n.mtime < now - 365 * DAY).then_some(n.size))
+    top_files(tree, scope, limit, |n| {
+        (n.size > 0 && (FIRST_REAL_DATE..now - 365 * DAY).contains(&n.mtime)).then_some(n.size)
+    })
 }
 
 /// Newest first. A date in the future (wrong clock) does not count.
@@ -113,11 +117,22 @@ mod tests {
     fn files() {
         let t = sample();
         assert_eq!(names(&t, &biggest_files(&t, ROOT, 2)), ["film.mkv", "old.iso"]);
-        assert_eq!(names(&t, &old_big_files(&t, ROOT, 5, 365 * DAY + 60)), ["film.mkv", "old.iso"]);
         assert_eq!(names(&t, &changed_this_week(&t, ROOT, 2, 7 * DAY + 60)), ["a.txt", "note.md"]);
         let docs = t.find(std::path::Path::new("/r/docs")).unwrap();
         assert_eq!(names(&t, &biggest_files(&t, docs, 9)), ["old.iso", "a.txt"]);
         assert!(biggest_files(&t, ROOT, 0).is_empty() && biggest_files(&t, 999, 5).is_empty());
+    }
+
+    #[test]
+    fn old_is_a_year_and_has_a_real_date() {
+        use crate::model::tests::entry;
+        let now = 20_000 * DAY;
+        let mut t = Tree::new(std::path::Path::new("/r"), &entry("", Kind::Dir, 0, 0)).unwrap();
+        let dates =
+            [("new", now), ("old", now - 366 * DAY), ("older", 5_000 * DAY), ("1970", 0), ("1980", 3_652 * DAY)];
+        t.add_children(ROOT, &dates.map(|(name, date)| entry(name, Kind::File, 100, date))).unwrap();
+        t.roll_up();
+        assert_eq!(names(&t, &old_big_files(&t, ROOT, 5, now)), ["old", "older"]);
     }
 
     #[test]

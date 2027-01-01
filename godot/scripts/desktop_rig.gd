@@ -18,6 +18,8 @@ signal typed(event: InputEventKey)
 
 const SPEED := 2.4
 const PITCH := -0.20
+## The text and the cross on the glass are made for this size, and grow with the window.
+const DRAWN_FOR := Vector2i(1440, 900)
 
 var world: Node3D
 var pointer := Pointer.new()
@@ -27,11 +29,18 @@ var typing := false
 var most_scale := XrRig.MAX_SCALE
 var faster := 1.0
 var may_stretch := true
+## How many lines high the world is drawn. Less is easier for a small computer.
+var sharpness := 2160:
+	set(value):
+		sharpness = value
+		_fit()
 
 var _yaw := 0.0
 var _pitch := PITCH
 var _looking := false
 var _last_ratio := 0.0
+var _game_mode := OS.get_environment("XDG_CURRENT_DESKTOP") == "gamescope"
+var _since_look := 0.0
 
 
 func _ready() -> void:
@@ -46,12 +55,42 @@ func _ready() -> void:
 	pointer.show_line = false
 	pad.rig = self
 	add_child(pad)
+	var window := get_window()
+	window.content_scale_size = DRAWN_FOR
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	window.size_changed.connect(_fit)
+	_fill_screen()
+	_fit()
 
 
 func look(pitch: float, yaw: float) -> void:
 	_pitch = pitch
 	_yaw = yaw
 	camera.rotation = Vector3(_pitch, _yaw, 0.0)
+
+
+## In the game mode of Steam there is nothing else on the screen, and a small window only gets stretched.
+## Nobody there tells us when you plug in a television, so look now and then.
+func _fill_screen() -> void:
+	_since_look = 0.0
+	if not _game_mode:
+		return
+	var window := get_window()
+	var room := DisplayServer.screen_get_size()
+	if room.x > 0 and room.y > 0 and window.size != room:
+		window.borderless = true
+		window.position = Vector2i.ZERO
+		window.size = room
+
+
+func _fit() -> void:
+	if is_inside_tree():
+		get_viewport().scaling_3d_scale = scale_for(get_window().size.y, sharpness)
+
+
+static func scale_for(window_lines: int, wanted: int) -> float:
+	return clampf(float(wanted) / maxf(window_lines, 1.0), 0.25, 1.0)
 
 
 ## Right and down are positive, like a mouse.
@@ -62,6 +101,9 @@ func turn(way: Vector2) -> void:
 func update(delta: float) -> void:
 	if not typing:
 		_fly_with_keys(delta)
+	_since_look += delta
+	if _since_look > 1.0:
+		_fill_screen()
 	pad.update(delta)
 	aim()
 	pointer.update()
@@ -112,7 +154,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_on_mouse(event as InputEventMouseButton)
 	elif event is InputEventMouseMotion and _looking:
-		turn((event as InputEventMouseMotion).relative * 0.0035)
+		# real pixels of the mouse, else a big screen turns slower
+		turn((event as InputEventMouseMotion).screen_relative * 0.0035)
 	elif event is InputEventKey and (event as InputEventKey).pressed:
 		_on_key(event as InputEventKey)
 
@@ -146,6 +189,10 @@ func _on_key(event: InputEventKey) -> void:
 	if event.keycode == KEY_TAB:
 		if not event.echo:
 			toggle_wall.emit()
+	elif event.keycode == KEY_F11:
+		if not event.echo and not _game_mode:
+			var full := get_window().mode == Window.MODE_FULLSCREEN
+			get_window().mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
 	elif typing:
 		typed.emit(event)
 	elif not event.echo:

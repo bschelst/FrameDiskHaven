@@ -75,15 +75,15 @@ func _rows(sony: bool) -> Array[PackedStringArray]:
 		PackedStringArray(["Circle" if sony else "B", "Close card, or parent folder"]),
 		PackedStringArray(["Right stick", "Turn and aim"]),
 		PackedStringArray(["Square" if sony else "X", "Big wall on or off"]),
-		PackedStringArray(["Press right stick", "Reset the view"]),
-		PackedStringArray(["Triangle" if sony else "Y", "Step inside or out"]),
+		PackedStringArray(["Press right stick, pad", "Same as %s" % ("Cross" if sony else "A")]),
+		PackedStringArray(["Triangle" if sony else "Y", "Step inside or out, under water: trash"]),
 		PackedStringArray(["R2, L2", "Zoom in, zoom out"]),
 		PackedStringArray(["D-pad up", "Dive or come up"]),
 		PackedStringArray(["R1, L1", "Up, down"]),
 		PackedStringArray(["D-pad down", "Start folder"]),
 		PackedStringArray(["R2, L2 on a panel", "Scroll, D-pad works too"]),
 		PackedStringArray(["D-pad left", "Back"]),
-		PackedStringArray(["View", "Bookmark this folder"]),
+		PackedStringArray(["View", "Reset the view"]),
 		PackedStringArray(["D-pad right", "Pictures on or off"]),
 	]
 

@@ -6,6 +6,7 @@
 
 use godot::prelude::*;
 
+mod convert;
 mod haven;
 mod jobs;
 

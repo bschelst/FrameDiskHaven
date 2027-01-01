@@ -52,6 +52,7 @@ func _run() -> void:
 	await _test_lightning()
 	_test_ship()
 	await _test_move_card()
+	_test_card_in_sight()
 	await _test_open_blocks()
 	await _test_failed_start()
 	await _test_change_place()
@@ -577,6 +578,32 @@ func _test_move_card() -> void:
 	_check("the big wall does not move", not main.wall.take(stick))
 	stick.queue_free()
 	main._close_info()
+
+
+## Towers between you and the card: another side, or else in front of them.
+func _test_card_in_sight() -> void:
+	var card: Panel3D = main.info
+	var eye := get_viewport().get_camera_3d().global_position
+	card.moved = false
+	var anchor := eye + Vector3(0.0, -0.3, -2.0)
+	CardPlace.put(card, anchor, func(_from: Vector3, _way: Vector3) -> Dictionary: return {})
+	_check("with nothing in the way it is on the right", card.global_position.x > eye.x and is_equal_approx(card.scale.x, 1.0))
+	var right := func(_from: Vector3, way: Vector3) -> Dictionary: return { "distance": 0.7 } if way.x > 0.15 else {}
+	CardPlace.put(card, anchor, right)
+	_check("a tower on the right: then on the left", card.global_position.x < eye.x and is_equal_approx(card.scale.x, 1.0))
+	var around := func(_from: Vector3, _way: Vector3) -> Dictionary: return { "distance": 0.7 }
+	CardPlace.put(card, anchor, around)
+	_check("towers everywhere: then in front of them", card.global_position.distance_to(eye) < 0.7 and card.scale.x < 0.7 and card.scale.x >= CardPlace.SMALLEST)
+	card.visible = true
+	_check("in your hand it has its own size again", card.take(main) and is_equal_approx(card.scale.x, 1.0))
+	card.put_down(main)
+	card.visible = false
+	card.moved = true
+	card.kept = card.global_transform.translated(Vector3.FORWARD * 0.6)
+	CardPlace.put(card, anchor, around)
+	_check("a card that you moved does not hide either", card.global_position.distance_to(eye) < 0.7)
+	card.moved = false
+	card.scale = Vector3.ONE
 
 
 ## Fingers on the lid of an open block, with a made up controller.

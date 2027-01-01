@@ -32,6 +32,8 @@ func take(by: Node3D) -> bool:
 	if not movable or not is_visible_in_tree() or _holder:
 		return false
 	_holder = by
+	# it can be small because it stood in front of a tower
+	scale = Vector3.ONE
 	_hold = by.global_transform.affine_inverse() * global_position
 	set_process(true)
 	return true

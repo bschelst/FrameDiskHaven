@@ -55,6 +55,7 @@ func _run() -> void:
 	await _test_fast()
 	await _test_back()
 	await _test_under_water()
+	await _test_net()
 	print("SELFTEST %s" % ("passed" if _failed == 0 else "FAILED: %d" % _failed))
 	get_tree().quit(1 if _failed else 0)
 
@@ -249,6 +250,51 @@ func _test_under_water() -> void:
 	_check("the button still works there", await _yes() and await _until(func() -> bool: return _is_in_trash("small.txt")))
 	_check("without the flying", main.overboard.state == Overboard.State.HOME)
 	main.overboard.allowed = true
+
+
+## What another program threw away is in the net too, and comes back from there.
+func _test_net() -> void:
+	var bin := OS.get_environment("XDG_DATA_HOME").path_join("Trash")
+	var big := FileAccess.open(bin.path_join("files/other one.bin"), FileAccess.WRITE)
+	big.store_buffer("x".repeat(3000000).to_utf8_buffer())
+	big.close()
+	var note := FileAccess.open(bin.path_join("info/other one.bin.trashinfo"), FileAccess.WRITE)
+	note.store_string("[Trash Info]\nPath=%s\nDeletionDate=2026-12-24T18:30:05\n" % folder.path_join("docs/other%20one.bin"))
+	note.close()
+	var lost := FileAccess.open(bin.path_join("files/lost.bin"), FileAccess.WRITE)
+	lost.store_buffer("x".repeat(200000).to_utf8_buffer())
+	lost.close()
+	var net: TrashNet = main.deep.net
+	main._toggle_dive()
+	await _until(func() -> bool: return main.dive.active and not main.dive.is_moving())
+	_check("the trash is in the net, the biggest first", await _until(func() -> bool: return not net.kept.is_empty() and net.kept[0].item.name == "other one.bin"))
+	_check("the sign tells how much", net._sign.text.begins_with("Trash\n") and net._sign.text.contains("item"))
+	_check("the button goes to it", main.wrist_view._inside.text == "Trash" and not main.wrist_view._inside.disabled)
+	main._toggle_inside()
+	_check("you are there", await _until(func() -> bool: return not main.dive.is_moving()))
+	var eye := get_viewport().get_camera_3d()
+	var way := eye.global_position.direction_to(net.global_position + Vector3.UP)
+	_check("and it is in front of you", way.dot(-eye.global_basis.z) > 0.8 and net.global_position.distance_to(eye.global_position) < 4.0)
+	var hit := {}
+	for n in net.kept.size():
+		var found := main.deep.pick(eye.global_position, eye.global_position.direction_to(net.anchor_of(TrashNet.FIRST_ID - n))) as Dictionary
+		if TrashNet.is_mine(found.get("id", -1)):
+			hit = found
+	_check("you can point at a chest", not hit.is_empty())
+	main._on_hovered(hit)
+	_check("then you see its name", net._name.visible)
+	var view: InfoView = main.info_view
+	main._select(TrashNet.FIRST_ID)
+	_check("its card only has one button", main.info.visible and view.in_trash and view._back.visible and not view._trash.visible and not view._there.visible and not view._open.visible)
+	_check("nothing else can be put back", not main.haven.put_back_kept(_raw("docs/notes.txt")))
+	view._put_back()
+	_check("it goes back", await _until(func() -> bool: return _is_there("docs/other one.bin") and not _is_in_trash("other one.bin")))
+	_check("and out of the net", await _until(func() -> bool: return net.kept.all(func(one: TrashNet.Kept) -> bool: return one.item.name != "other one.bin")))
+	var at: int = net.kept.find_custom(func(one: TrashNet.Kept) -> bool: return one.item.name == "lost.bin")
+	main._select(TrashNet.FIRST_ID - at)
+	_check("without a note it cannot go back", at >= 0 and view.in_trash and not view._back.visible and view._note.text.contains("file manager"))
+	main._close_info()
+	main._end_trips()
 
 
 func _test_rig() -> void:

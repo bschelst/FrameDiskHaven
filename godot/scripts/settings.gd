@@ -5,6 +5,8 @@ extends RefCounted
 
 const FILE := "user://settings.cfg"
 const MAX_BOOKMARKS := 40
+## So many lines high the world is drawn on a flat screen, never more than the screen has.
+const SHARPNESS: Array[int] = [800, 1080, 1440, 2160]
 
 var root_path := ""
 var cross_mounts := false
@@ -19,6 +21,7 @@ var weather := true
 var gallery := true
 var dark_hands := false
 var vibration := true
+var sharpness := 2160
 var bookmarks: Array[PackedByteArray] = []
 
 
@@ -47,6 +50,8 @@ func load_file() -> void:
 	gallery = _flag(file, "view", "gallery", gallery)
 	dark_hands = _flag(file, "view", "dark_hands", dark_hands)
 	vibration = _flag(file, "view", "vibration", vibration)
+	var lines: Variant = file.get_value("view", "sharpness", sharpness)
+	sharpness = lines if lines is int and SHARPNESS.has(lines) else 2160
 	var list: Variant = file.get_value("bookmarks", "paths", [])
 	if list is Array:
 		for item: Variant in (list as Array).slice(0, MAX_BOOKMARKS):
@@ -69,6 +74,7 @@ func save_file() -> void:
 	file.set_value("view", "gallery", gallery)
 	file.set_value("view", "dark_hands", dark_hands)
 	file.set_value("view", "vibration", vibration)
+	file.set_value("view", "sharpness", sharpness)
 	file.set_value("bookmarks", "paths", bookmarks.map(func(b: PackedByteArray) -> String: return b.hex_encode()))
 	var problem := file.save(FILE)
 	if problem != OK:

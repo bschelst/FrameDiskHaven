@@ -1,7 +1,7 @@
 # Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name Deep
 extends Node3D
-## The bottom of the sea. Every wreck is a big file that nobody changed for a year.
+## The bottom of the sea. Every wreck is a big file that nobody changed for a year, and the net is the trash.
 
 const HIGH := 11.0
 const WIDE := 62.0
@@ -43,6 +43,7 @@ var asleep := false:
 var wrecks: Array[Wreck] = []
 var reef := Reef.new()
 var garden := Garden.new()
+var net := TrashNet.new()
 
 var _clock := 0.0
 var _looks: Array[ShaderMaterial] = []
@@ -121,6 +122,11 @@ func build() -> void:
 	# the top half of the masts broke off
 	_mast_look.set_shader_parameter("broken_at", 15.0)
 	_glow_look = _look(preload("res://shaders/wreck_lamp.gdshader"))
+	var cold := _look(preload("res://shaders/wreck_lamp.gdshader"))
+	cold.set_shader_parameter("glass", Vector3(0.34, 0.86, 1.0))
+	net.haven = haven
+	add_child(net)
+	net.build(_look, _make_label, reef, cold)
 	_nothing = _make_label(0.0045)
 	_nothing.position = Vector3(0.0, 1.9, -5.0)
 	_nothing.text = "Nothing forgotten here\nNo big file is older than a year"
@@ -280,8 +286,8 @@ func _make_label(pixel: float) -> Label3D:
 func pick(origin: Vector3, direction: Vector3) -> Dictionary:
 	if not is_visible_in_tree():
 		return {}
-	var best := {}
-	var nearest := INF
+	var best := net.pick(origin, direction)
+	var nearest: float = best.get("distance", INF)
 	for wreck in wrecks:
 		var back := wreck.node.global_transform.affine_inverse()
 		var hit: Variant = wreck.box.intersects_ray(back * origin, (back.basis * direction).normalized())
@@ -296,12 +302,14 @@ func pick(origin: Vector3, direction: Vector3) -> Dictionary:
 
 
 func hover(id: int) -> void:
+	net.hover(id)
 	if id != _hovered:
 		_hovered = id
 		_paint()
 
 
 func select(id: int) -> void:
+	net.select(id)
 	_selected = id
 	_paint()
 
@@ -321,6 +329,8 @@ func has_wreck(id: int) -> bool:
 
 
 func anchor_of(id: int) -> Vector3:
+	if TrashNet.is_mine(id):
+		return net.anchor_of(id)
 	for wreck in wrecks:
 		if wreck.id == id:
 			return wreck.node.global_transform * wreck.box.get_center()

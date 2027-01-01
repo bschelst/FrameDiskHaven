@@ -4,6 +4,7 @@ render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabl
 
 // The glow of a lamp in the water, always turned to you.
 uniform float clock = 0.0;
+uniform vec3 glass = vec3(1.0, 0.56, 0.20);
 varying float far;
 
 void vertex() {
@@ -20,5 +21,5 @@ void fragment() {
 	float r = length(UV * 2.0 - 1.0);
 	float glow = exp(-r * r * 9.0) * 0.45 + exp(-r * r * 160.0) * 1.2;
 	glow *= 1.0 - smoothstep(0.7, 1.0, r);
-	ALBEDO = vec3(1.0, 0.56, 0.20) * glow * (0.9 + 0.1 * sin(clock * 5.0)) * exp(-far * 0.045);
+	ALBEDO = glass * glow * (0.9 + 0.1 * sin(clock * 5.0)) * exp(-far * 0.045);
 }

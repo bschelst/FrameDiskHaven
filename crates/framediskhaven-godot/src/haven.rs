@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,6 +21,7 @@ use framediskhaven_core::preview::{Page, Preview};
 use framediskhaven_core::scan::Options;
 use framediskhaven_core::text::{date, display_name, human_size};
 use framediskhaven_core::trash::{Ticket, Trashed};
+use framediskhaven_core::trash_list::{Contents, Kept};
 use framediskhaven_core::watch::{Changes, FolderWatcher};
 use framediskhaven_core::{FileClass, NodeId, Tree};
 use framediskhaven_layout::{pick, ring, street, touch, towers, LayoutParams, Tower};
@@ -28,6 +29,7 @@ use godot::classes::image::Format;
 use godot::classes::{INode, Image, Node};
 use godot::prelude::*;
 
+use crate::convert::{kept_info, signed, to_id, to_path, to_raw};
 use crate::jobs::{now, Jobs, Ranking, Reply, Request};
 
 const MAX_TOWERS: i64 = 4000;
@@ -62,12 +64,10 @@ struct FrameDiskHaven {
     trash_asked: Option<PathBuf>,
     trash_ticket: Option<Ticket>,
     last_trashed: Option<Trashed>,
+    /// What the last look in the trash gave. Only these can be put back.
+    kept: Vec<Kept>,
     /// Folders that we changed ourselves, also when nobody watches them.
     own_changes: Changes,
-}
-
-fn to_id(id: i64) -> NodeId {
-    NodeId::try_from(id).unwrap_or(NodeId::MAX)
 }
 
 fn to_ids(ids: &[NodeId]) -> PackedInt64Array {
@@ -77,18 +77,6 @@ fn to_ids(ids: &[NodeId]) -> PackedInt64Array {
 fn to_image(width: u32, height: u32, rgba: Vec<u8>) -> Option<Gd<Image>> {
     let data = PackedByteArray::from(rgba);
     Image::create_from_data(width as i32, height as i32, false, Format::RGBA8, &data)
-}
-
-fn signed(value: u64) -> i64 {
-    i64::try_from(value).unwrap_or(i64::MAX)
-}
-
-fn to_path(raw: &PackedByteArray) -> PathBuf {
-    PathBuf::from(std::ffi::OsStr::from_bytes(raw.as_slice()))
-}
-
-fn to_raw(path: &Path) -> PackedByteArray {
-    PackedByteArray::from(path.as_os_str().as_bytes())
 }
 
 /// Empty when it went well.
@@ -118,6 +106,7 @@ impl INode for FrameDiskHaven {
             trash_asked: None,
             trash_ticket: None,
             last_trashed: None,
+            kept: Vec::new(),
             own_changes: Changes::default(),
         }
     }
@@ -175,6 +164,9 @@ impl FrameDiskHaven {
     fn trashed(path: PackedByteArray, problem: GString);
     #[signal]
     fn returned(path: PackedByteArray, problem: GString);
+    /// The biggest things in the trash, and how much there is in total.
+    #[signal]
+    fn trash_listed(items: Array<VarDictionary>, count: i64, size: i64, complete: bool);
 
     #[func]
     fn start_scan(
@@ -279,6 +271,7 @@ impl FrameDiskHaven {
                 let problem = self.keep_trashed(result);
                 self.signals().trashed().emit(&to_raw(&path), &problem);
             }
+            Reply::TrashList(found) => self.hand_out_trash(found),
             Reply::PutBack { trashed, result } => {
                 let problem = match result {
                     Ok(()) => {
@@ -318,6 +311,13 @@ impl FrameDiskHaven {
             }
         };
         self.signals().trash_ready().emit(&to_raw(&path), careful, &problem);
+    }
+
+    fn hand_out_trash(&mut self, found: Contents) {
+        let items: Array<VarDictionary> = found.items.iter().map(kept_info).collect();
+        self.kept = found.items;
+        let count = i64::try_from(found.count).unwrap_or(i64::MAX);
+        self.signals().trash_listed().emit(&items, count, signed(found.size), found.complete);
     }
 
     fn keep_trashed(&mut self, result: Result<Trashed, String>) -> GString {
@@ -741,6 +741,24 @@ impl FrameDiskHaven {
     fn put_back(&mut self, path: PackedByteArray) -> bool {
         let path = to_path(&path);
         let Some(trashed) = self.last_trashed.take_if(|t| t.path == path) else { return false };
+        self.jobs.ask(Request::PutBack { trashed });
+        true
+    }
+
+    /// Looks in the trash. The answer comes with trash_listed.
+    #[func]
+    fn ask_trash_list(&self, limit: i64) {
+        let near = self.tree.as_ref().map(|tree| tree.root_path());
+        self.jobs.ask(Request::TrashList { near, limit: usize::try_from(limit).unwrap_or(0) });
+    }
+
+    /// Puts back something that was in the last list. `file` is where it is in the trash.
+    #[func]
+    fn put_back_kept(&mut self, file: PackedByteArray) -> bool {
+        let file = to_path(&file);
+        let Some(trashed) = self.kept.iter().find(|k| k.file == file).and_then(|k| k.trashed.clone()) else {
+            return false;
+        };
         self.jobs.ask(Request::PutBack { trashed });
         true
     }

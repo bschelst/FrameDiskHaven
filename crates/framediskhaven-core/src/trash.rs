@@ -32,6 +32,12 @@ pub struct Mark {
     born: Option<SystemTime>,
 }
 
+impl Mark {
+    fn of(found: &fs::Metadata) -> Self {
+        Self { device: found.dev(), inode: found.ino(), born: found.created().ok() }
+    }
+}
+
 /// One file that may go, and what the user has to know about it.
 #[derive(Clone, Debug)]
 pub struct Ticket {
@@ -53,15 +59,22 @@ pub struct Trashed {
     mark: Mark,
 }
 
+impl Trashed {
+    /// For what was in the trash already.
+    pub(crate) fn new(from: PathBuf, file: PathBuf, info: PathBuf, mark: Mark) -> Self {
+        Self { path: from.clone(), from, file, info, mark }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Trash {
     home: PathBuf,
 }
 
 /// One trash folder, and the disk it belongs to when it is not the one in your home.
-struct Bin {
-    dir: PathBuf,
-    top: Option<PathBuf>,
+pub(crate) struct Bin {
+    pub(crate) dir: PathBuf,
+    pub(crate) top: Option<PathBuf>,
 }
 
 impl Trash {
@@ -76,10 +89,21 @@ impl Trash {
         Some(Self::new(data.join("Trash")))
     }
 
+    pub(crate) fn home(&self) -> &Path {
+        &self.home
+    }
+
+    /// Is this in a trash?
+    pub fn holds(&self, path: &Path) -> bool {
+        // the home folder can be a link, then the same trash has two names
+        let real = || fs::canonicalize(&self.home).is_ok_and(|home| path.starts_with(home));
+        in_trash(path) || path.starts_with(&self.home) || real()
+    }
+
     /// May this file go? Changes nothing.
     pub fn look(&self, path: &Path) -> Result<Ticket, CoreError> {
         let mark = mark_of(path)?;
-        if in_trash(path) || path.starts_with(&self.home) {
+        if self.holds(path) {
             return Err(CoreError::NoTrash("this file is in the trash already"));
         }
         let parent = path.parent().ok_or(CoreError::NoTrash(ONLY_FILES))?;
@@ -124,7 +148,7 @@ impl Trash {
 
     /// Back to where it was. Never over another file.
     pub fn put_back(&self, trashed: &Trashed) -> Result<(), CoreError> {
-        match mark_of(&trashed.file) {
+        match mark_at(&trashed.file) {
             Ok(mark) if mark == trashed.mark => {}
             _ => return Err(CoreError::NoTrash("it is not in the trash any more")),
         }
@@ -157,12 +181,17 @@ impl Trash {
 
 /// The trash on a disk that is not the one of your home folder.
 fn dir_on_disk(top: &Path) -> Option<PathBuf> {
+    dirs_on_disk(top).into_iter().find(|dir| make_dir(dir).is_ok())
+}
+
+/// Where it can be, the best place first. Makes nothing.
+pub(crate) fn dirs_on_disk(top: &Path) -> Vec<PathBuf> {
     let user = rustix::process::getuid().as_raw().to_string();
     let shared = top.join(".Trash");
     // the rules say: only a real folder, where users cannot touch the files of each other
     let usable = fs::symlink_metadata(&shared).is_ok_and(|m| m.is_dir() && m.mode() & STICKY != 0);
     let places = [usable.then(|| shared.join(&user)), Some(top.join(format!(".Trash-{user}")))];
-    places.into_iter().flatten().find(|dir| make_dir(dir).is_ok())
+    places.into_iter().flatten().collect()
 }
 
 const OTHER_FILE: &str = "there is another file with this name now";
@@ -180,10 +209,15 @@ fn mark_of(path: &Path) -> Result<Mark, CoreError> {
     if !found.is_file() {
         return Err(CoreError::NoTrash(ONLY_FILES));
     }
-    Ok(Mark { device: found.dev(), inode: found.ino(), born: found.created().ok() })
+    Ok(Mark::of(&found))
 }
 
-fn in_trash(path: &Path) -> bool {
+/// The same for what is in the trash already, there it can be a folder too.
+pub(crate) fn mark_at(path: &Path) -> Result<Mark, CoreError> {
+    fs::symlink_metadata(path).map(|found| Mark::of(&found)).map_err(|e| CoreError::io(path, e))
+}
+
+pub(crate) fn in_trash(path: &Path) -> bool {
     path.components().any(|c| {
         let name = c.as_os_str().as_bytes();
         name == b".Trash" || name.starts_with(b".Trash-")
@@ -191,7 +225,7 @@ fn in_trash(path: &Path) -> bool {
 }
 
 /// The folder where this disk begins. None when the system cannot tell it.
-fn mount_root(path: &Path) -> Option<PathBuf> {
+pub(crate) fn mount_root(path: &Path) -> Option<PathBuf> {
     for dir in path.ancestors() {
         let found = rustix::fs::statx(CWD, dir, AtFlags::SYMLINK_NOFOLLOW, StatxFlags::BASIC_STATS).ok()?;
         if !found.stx_attributes_mask.contains(StatxAttributes::MOUNT_ROOT) {

@@ -400,6 +400,7 @@ func _test_switch_trips() -> void:
 	_check("everything still makes room", not main.wall_view.open and not main.gallery.visible)
 	main._toggle_inside()
 	_check("no streets under water", not main.inside.active)
+	await _until(func() -> bool: return not main.dive.is_moving())
 	main._toggle_dive()
 	await _until(func() -> bool: return not main.dive.is_moving())
 	_check("and back where it began", main.world.global_transform.is_equal_approx(home) and main.wall_view.open)

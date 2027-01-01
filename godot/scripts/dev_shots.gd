@@ -52,6 +52,17 @@ func _run() -> void:
 	await _shot("13-water")
 	await _wait(60)
 	await _shot("14-water-later")
+	rig.look(-0.12, 0.0)
+	main._toggle_dive()
+	await _wait(300)
+	await _shot("15-wrecks")
+	main._toggle_inside()
+	await _wait(60)
+	await _shot("16-trash")
+	main._on_selected(main.deep.net.pick(rig.camera.global_position, rig.camera.global_position.direction_to(main.deep.net.anchor_of(TrashNet.FIRST_ID - 1))))
+	await _wait(40)
+	await _shot("17-trash-card")
+	main._end_trips()
 	rig.look(-1.0, 0.0)
 	await _shot("07-look-down")
 	rig.look(-0.12, 2.6)
@@ -78,6 +89,14 @@ func _run() -> void:
 	main.world.scale = Vector3.ONE * 4.0
 	main.world.position = Vector3(0.0, 0.4, -5.0)
 	await _shot("11-giant")
+	# close to the towers, the card has to come in front of them
+	main.world.position = Vector3(0.0, 0.9, -1.7)
+	var all: PackedInt64Array = main.haven.tower_ids(main.city.focus)
+	if not all.is_empty():
+		main._select(all[all.size() - 1])
+		await _wait(30)
+		await _shot("18-card-in-front")
+		main._close_info()
 	await _measure()
 	get_tree().quit()
 

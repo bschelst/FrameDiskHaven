@@ -74,6 +74,17 @@ func _look(shader: Shader) -> ShaderMaterial:
 	return made
 
 
+## The height of the sea in the world. Only for the line where the hull goes into it.
+func water_at(high: float) -> void:
+	for look in _looks:
+		look.set_shader_parameter("sea_level", high)
+
+
+func feel_weather(storm: float) -> void:
+	for look in _looks:
+		look.set_shader_parameter("storm", storm)
+
+
 func light_up(flash: float, from: Vector3) -> void:
 	for look in _looks:
 		look.set_shader_parameter("flash", flash)

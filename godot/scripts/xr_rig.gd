@@ -43,6 +43,11 @@ var left := XRController3D.new()
 var right := XRController3D.new()
 var use_vignette := true
 var vibration := true
+## In a big place you go faster, and the world may get bigger.
+var most_scale := MAX_SCALE
+var faster := 1.0
+## Under water there is nothing to make bigger.
+var may_stretch := true
 
 var _hands: Dictionary[XRController3D, HandModel] = {}
 var _grips: Dictionary[XRController3D, XRController3D] = {}
@@ -70,7 +75,7 @@ var _since_wheel := 0.0
 func _ready() -> void:
 	add_child(camera)
 	camera.near = 0.03
-	camera.far = 200.0
+	camera.far = 900.0
 	left.tracker = &"left_hand"
 	right.tracker = &"right_hand"
 	for hand: XRController3D in [left, right]:
@@ -422,10 +427,10 @@ func _update_grab() -> bool:
 		_stretch(l, r)
 		moved = true
 	elif _grab[&"left"]:
-		world.global_position += (l - _last_left) * GRAB
+		world.global_position += (l - _last_left) * GRAB * faster
 		moved = true
 	elif _grab[&"right"]:
-		world.global_position += (r - _last_right) * GRAB
+		world.global_position += (r - _last_right) * GRAB * faster
 		moved = true
 	_last_left = l
 	_last_right = r
@@ -440,7 +445,7 @@ func _stretch(l: Vector3, r: Vector3) -> void:
 		return
 	var grow := after.length() / before.length()
 	var size := world.scale.x
-	grow = clampf(size * grow, MIN_SCALE, MAX_SCALE) / size
+	grow = clampf(size * grow, MIN_SCALE, maxf(most_scale, size)) / size if may_stretch else 1.0
 	var turn := Vector2(before.x, before.z).angle_to(Vector2(after.x, after.z))
 	if Vector2(before.x, before.z).length() < 0.05 or Vector2(after.x, after.z).length() < 0.05:
 		turn = 0.0
@@ -472,7 +477,7 @@ func _update_sticks(delta: float) -> bool:
 	var forward := Vector3(-flat.z.x, 0.0, -flat.z.z).normalized()
 	var side := Vector3(flat.x.x, 0.0, flat.x.z).normalized()
 	var lift := look.y if absf(look.y) > absf(look.x) else 0.0
-	var step := (forward * walk.y + side * walk.x + Vector3.UP * lift) * SPEED * delta
+	var step := (forward * walk.y + side * walk.x + Vector3.UP * lift) * SPEED * faster * delta
 	world.global_position -= step
 	return step.length_squared() > 0.0
 

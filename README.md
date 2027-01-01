@@ -34,6 +34,22 @@ Around you is a sea at night with moving clouds, a pirate ship and a few fish. V
 
 ![The pirate ship under the moon](docs/photos/ship.jpg)
 
+The weather tells how full the disk is. With a lot of free space it is a calm night. From three quarters full the wind picks up, and a disk that is nearly full gives you a storm with high waves, rain and more lightning. The small panel on your hand shows the numbers.
+
+## Places to go
+
+**Step inside** makes you so small that you stand in the street between the blocks of this folder. They are as big as buildings then, with lights behind the windows and the name of the file on the wall.
+
+![Between the files at night](docs/photos/street.jpg)
+
+**Dive** takes you under the sea. There lie the biggest files that nobody changed for more than a year, as wrecks with a lamp. Point at one for its card, and "To its folder" brings you there. You can also pull yourself down until the water is above your head, and swim up to come out.
+
+Kelp, sea grass and anemones move there with the current, between coral, cannons and barrels. Swim to a treasure chest and it opens.
+
+![Old files as wrecks on the bottom of the sea](docs/photos/wrecks.jpg)
+
+**Pictures** in a folder come out of their blocks and float around you. A video plays above its own block when you choose it, without sound. For that the system needs `ffmpeg`.
+
 ## First steps
 
 1. Start the app. It reads your home folder first, for a big disk this can take a while.
@@ -67,15 +83,15 @@ In the headset:
 - Left stick: move. Right stick: turn in steps, up and down, or scroll a panel you point at
 - A: parent folder. B, menu or view: big wall on or off. Down on the left D-pad: reset the view
 - On controllers without a D-pad, X resets the view
-- The small panel sits on your left hand
-- In Settings on the big wall: vibration of the controllers, skin of the hands, darker edges while moving, sound, the moving background and the lightning
+- The small panel sits on your left hand. It has buttons for the parent folder, the wall, Step inside, Dive and Pictures
+- In Settings on the big wall: vibration of the controllers, skin of the hands, darker edges while moving, sound, the moving background, the lightning, the weather and the pictures around you
 
 On a screen:
 
 - Click to choose, hold the right mouse button to look around, wheel to scale or scroll
 - Drag the card with the details at its upper edge to move it
 - W A S D and Q E to move, Shift to go faster
-- Backspace: parent folder. B: back. Tab: big wall on or off. R: reset the view. Escape: quit
+- Backspace: parent folder. B: back. Tab: big wall on or off. R: reset the view. F: step inside or out. V: dive or come up. Escape: quit
 
 ## Install on the Steam Frame
 
@@ -123,13 +139,13 @@ You need Rust from [rustup](https://rustup.rs), a C compiler, Python 3 with `ven
 scripts/get_tools.sh
 scripts/build.sh          # both versions, result in dist/
 scripts/appimage.sh       # the same as AppImage
-scripts/selftest.sh       # the app tests itself without a screen
+scripts/selftest.sh       # the app tests itself without a screen, with ffmpeg also the video
 cargo test -j 2           # tests of the Rust part
 ```
 
 `scripts/make_art.py` draws the pictures in `assets` and the icon of the app again. It needs `fonttools` for Python and `rsvg-convert`.
 
-`scripts/make_sea.py`, `scripts/make_icons.py` and `scripts/make_thunder.py` do the same for the waves, the pictures in the blocks and the thunder.
+`scripts/make_sea.py`, `scripts/make_icons.py`, `scripts/make_thunder.py`, `scripts/make_rain.py` and `scripts/make_deep.py` do the same for the waves, the pictures in the blocks, and the sound of the thunder, the rain and the water. `scripts/make_reef.py` draws the leaves, the coins and the light on the bottom of the sea.
 
 `framediskhaven-cli FOLDER` prints the same rankings in a terminal.
 
@@ -144,3 +160,5 @@ The hands come from Godot XR Tools, made by Miodrag Sejic with MakeHuman and giv
 The ship is Dutch Ship Large 02 from Poly Haven, made by James Ray Cock, Rico Cilliers and Nicolò Zubbini, also CC0 (`godot/ship`).
 
 The fish is the Barramundi from the glTF Sample Assets of the Khronos Group, made by Microsoft and CC0 too (`godot/fish`).
+
+The treasure chest, cannon, barrel, goblet, shell and stones are from Poly Haven, made by Rico Cilliers, James Ray Cock, Yann Kervran, Tina, Kuutti Siitonen and Kless Gyzen. The corals and the starfish are scans from Smithsonian Open Access. All of it is CC0, and the list is in `godot/reef/LICENSE.txt`.

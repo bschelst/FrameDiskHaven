@@ -315,6 +315,12 @@ func _show_bookmarks() -> void:
 	_show_ids(ids, "No bookmarks in this scan yet.")
 
 
+## A choice changed somewhere else.
+func refresh_options() -> void:
+	if tab == Tab.SETTINGS:
+		_fill_options.call_deferred()
+
+
 func _fill_options() -> void:
 	for old in _options.get_children():
 		_options.remove_child(old)
@@ -344,6 +350,8 @@ func _fill_options() -> void:
 	_add_choice(grid, "Sound", "sound")
 	_add_choice(grid, "Moving background", "moving_lights")
 	_add_choice(grid, "Lightning", "lightning")
+	_add_choice(grid, "Weather shows a full disk", "weather")
+	_add_choice(grid, "Pictures around you", "gallery")
 	_add_choice(grid, "Dark skin on hands", "dark_hands")
 	_add_choice(grid, "Controller vibration", "vibration")
 	_add_choice(grid, "Enter other disks", "cross_mounts")

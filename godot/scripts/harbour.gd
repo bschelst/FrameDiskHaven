@@ -17,6 +17,16 @@ const MOON_FAR := 68.0
 const MOON_SIZE := 5.8
 # so that the side we know looks at you
 const MOON_TURN := PI
+const DROPS := 900
+## The weather changes slow, a jump in the waves is not nice to see.
+const CHANGE_SECONDS := 14.0
+
+## 0 is a calm night, 1 is a storm.
+var storm_goal := 0.0
+var storm := 0.0:
+	set(value):
+		storm = clampf(value, 0.0, 1.0)
+		_show_weather()
 
 var _clock := 0.0
 var _ships: MultiMeshInstance3D
@@ -29,17 +39,22 @@ var _moon := MeshInstance3D.new()
 var _pirates := PirateShip.new()
 var _fish := Fish.new()
 var _lightning := Lightning.new()
+var _rain_look := _look(preload("res://shaders/rain.gdshader"))
+var _drops := MultiMeshInstance3D.new()
 var _lit := false
 var _moon_way := Vector3.UP
+# what is so far away that it does not move when the sea comes up
+var _heaven := Node3D.new()
 
 
 func _ready() -> void:
 	var dice := RandomNumberGenerator.new()
 	dice.seed = 7
-	add_child(_make_sky())
+	add_child(_heaven)
+	_heaven.add_child(_make_sky())
 	_make_moon()
-	add_child(_moon)
-	add_child(_make_stars(dice))
+	_heaven.add_child(_moon)
+	_heaven.add_child(_make_stars(dice))
 	var noise := _make_noise()
 	for look: ShaderMaterial in [_sky_look, _moon_look, _star_look, _sea_look]:
 		look.set_shader_parameter("cloud_noise", noise)
@@ -54,11 +69,16 @@ func _ready() -> void:
 	add_child(_make_sea())
 	_ships = _make_ships(dice)
 	add_child(_ships)
+	_make_rain(dice)
+	add_child(_drops)
+	_show_weather()
 
 
 func _process(delta: float) -> void:
 	_clock += delta
-	for look: ShaderMaterial in [_sky_look, _moon_look, _star_look, _sea_look, _ship_look]:
+	if storm != storm_goal:
+		storm = move_toward(storm, storm_goal, minf(delta, 0.1) / CHANGE_SECONDS)
+	for look: ShaderMaterial in [_sky_look, _moon_look, _star_look, _sea_look, _ship_look, _rain_look]:
 		look.set_shader_parameter("clock", _clock)
 	_move_moon()
 	_move_ship()
@@ -69,8 +89,8 @@ func _process(delta: float) -> void:
 
 func _move_ship() -> void:
 	_pirates.sail(_clock, _moon_way)
-	_sea_look.set_shader_parameter("lantern_back", _pirates.transform * PirateShip.LAMPS[0])
-	_sea_look.set_shader_parameter("lantern_front", _pirates.transform * PirateShip.LAMPS[3])
+	_sea_look.set_shader_parameter("lantern_back", transform * _pirates.transform * PirateShip.LAMPS[0])
+	_sea_look.set_shader_parameter("lantern_front", transform * _pirates.transform * PirateShip.LAMPS[3])
 
 
 ## The light of the lightning on the clouds, the water and the ship.
@@ -84,19 +104,52 @@ func _light_up() -> void:
 		look.set_shader_parameter("flash", flash)
 		look.set_shader_parameter("flash_low", places[0])
 		look.set_shader_parameter("flash_high", places[1])
+	_rain_look.set_shader_parameter("flash", flash)
 	_pirates.light_up(flash, places[0].lerp(places[1], 0.25))
 
 
+## Brings the sea up to you when you dive.
+func lift(high: float) -> void:
+	position.y = high
+	_heaven.position.y = -high
+	_pirates.water_at(high - SEA_DEEP)
+	_fish.water_at(high - SEA_DEEP)
+	_move_ship()
+
+
+## Everything that the weather touches gets it here, so the water and the ship never disagree.
+func _show_weather() -> void:
+	Waves.weather(storm)
+	_lightning.storm = storm
+	for look: ShaderMaterial in [_sky_look, _moon_look, _star_look, _sea_look]:
+		look.set_shader_parameter("storm", storm)
+	_pirates.feel_weather(storm)
+	_fish.feel_weather(storm)
+	var rain := rain_now()
+	_rain_look.set_shader_parameter("amount", rain)
+	_drops.visible = rain > 0.0 and _ships != null and _ships.visible
+
+
+## The rain starts when the wind is already there.
+func rain_now() -> float:
+	return smoothstep(0.30, 0.95, storm)
+
+
 ## The boats are there when wanted, and time stands still when nobody looks.
-func run(wanted: bool, asleep: bool, storm: bool) -> void:
-	_lightning.enabled = storm
-	if _lightning.is_striking() and not (wanted and storm and not asleep):
+func run(wanted: bool, asleep: bool, lightning: bool) -> void:
+	_lightning.enabled = lightning
+	if _lightning.is_striking() and not (wanted and lightning and not asleep):
 		# else the flash stays on while the time stands still
 		_lightning.calm()
 		_light_up()
 	_ships.visible = wanted
 	_fish.visible = wanted
+	_drops.visible = wanted and rain_now() > 0.0
 	set_process(wanted and not asleep)
+	if not is_processing() and storm != storm_goal:
+		# nobody sees it change, and later nothing would change it any more
+		storm = storm_goal
+		_move_ship()
 
 
 ## Swings a few degrees in ten minutes and rocks a bit, like the real one does in a month.
@@ -180,7 +233,7 @@ func _make_sea() -> MeshInstance3D:
 	parts[Mesh.ARRAY_INDEX] = corners
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, parts)
-	mesh.custom_aabb = AABB(Vector3(-SEA_FAR, -2.0, -SEA_FAR), Vector3(SEA_FAR * 2.0, 4.0, SEA_FAR * 2.0))
+	mesh.custom_aabb = AABB(Vector3(-SEA_FAR, -4.0, -SEA_FAR), Vector3(SEA_FAR * 2.0, 8.0, SEA_FAR * 2.0))
 	_sea_look.set_shader_parameter("waves", preload("res://textures/sea.png"))
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
@@ -210,6 +263,25 @@ func _make_ships(dice: RandomNumberGenerator) -> MultiMeshInstance3D:
 	node.multimesh = fleet
 	node.material_override = _ship_look
 	return node
+
+
+## All of it is one mesh, the shader lets the drops fall.
+func _make_rain(dice: RandomNumberGenerator) -> void:
+	var streak := QuadMesh.new()
+	streak.size = Vector2.ONE
+	var fall := MultiMesh.new()
+	fall.transform_format = MultiMesh.TRANSFORM_3D
+	fall.use_custom_data = true
+	fall.mesh = streak
+	fall.instance_count = DROPS
+	for n in DROPS:
+		fall.set_instance_transform(n, Transform3D())
+		# not closer than your arms, and the same number on every piece of water
+		fall.set_instance_custom_data(n, Color(dice.randf(), sqrt(dice.randf_range(3.2 * 3.2, 21.0 * 21.0)), dice.randf(), dice.randf()))
+	fall.custom_aabb = AABB(Vector3.ONE * -30.0, Vector3.ONE * 60.0)
+	_drops.multimesh = fall
+	_rain_look.render_priority = -80
+	_drops.material_override = _rain_look
 
 
 func _make_stars(dice: RandomNumberGenerator) -> MultiMeshInstance3D:

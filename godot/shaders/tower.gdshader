@@ -6,6 +6,8 @@ render_mode unshaded, cull_back, shadows_disabled, fog_disabled;
 uniform vec3 palette[9] : source_color;
 uniform vec3 accent : source_color = vec3(0.56, 0.93, 1.0);
 uniform float reveal = 1.0;
+// 1 when you walk between the blocks, then they get windows like a city at night
+uniform float streets = 0.0;
 // 8 by 4 little pictures, white on black
 uniform sampler2D icons : filter_linear_mipmap, repeat_disable;
 
@@ -16,6 +18,7 @@ varying vec3 at;
 varying float metres;
 varying flat float icon;
 varying flat float tall;
+varying flat float number;
 varying flat vec3 face;
 // block and eye, measured in block widths
 varying vec3 here;
@@ -39,6 +42,25 @@ vec4 room(vec2 flat_at, vec2 slope, float size, float pixel) {
 	return vec4(mix(inside, mix(tint, vec3(1.0), 0.72) * 1.05, drawn), window);
 }
 
+// How much light there is in this spot of the wall: rows of windows, some dark, some with the light on.
+vec3 windows(float beside, float metres_up) {
+	vec2 cell = vec2((beside + 0.5) * 7.0, metres_up / 0.06);
+	vec2 wide = fwidth(cell);
+	float clear = 1.0 - smoothstep(0.25, 0.7, max(wide.x, wide.y));
+	if (clear <= 0.0) {
+		return vec3(0.0);
+	}
+	vec2 which = floor(cell);
+	vec2 in_cell = abs(fract(cell) - 0.5);
+	vec2 soft = max(wide, vec2(0.02));
+	float pane = (1.0 - smoothstep(0.30 - soft.x, 0.30 + soft.x, in_cell.x)) * (1.0 - smoothstep(0.24 - soft.y, 0.24 + soft.y, in_cell.y));
+	float dice = fract(sin(dot(vec3(which, number + face.x * 3.0 + face.z * 7.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+	// the lamps are warm, a few have the colour of the file type
+	float on = smoothstep(0.58, 0.62, dice) * (0.35 + 0.65 * fract(dice * 17.3));
+	vec3 lamp = mix(vec3(1.0, 0.62, 0.26), tint, step(0.5, fract(dice * 7.7)) * 0.75);
+	return lamp * pane * clear * (0.03 + on * 0.85) * step(0.5, 7.0 - which.x) * step(-0.5, which.x);
+}
+
 void vertex() {
 	float recent = INSTANCE_CUSTOM.y;
 	lit = INSTANCE_CUSTOM.w;
@@ -46,6 +68,7 @@ void vertex() {
 	int kinds = int(INSTANCE_CUSTOM.x + 0.5);
 	tint = palette[clamp(kinds % 16, 0, 8)];
 	icon = float(kinds / 16);
+	number = float(INSTANCE_ID);
 	beat = recent * (0.5 + 0.5 * sin(TIME * 1.8 + float(INSTANCE_ID) * 0.7));
 	float grow = clamp(reveal * 1.6 - float(INSTANCE_ID % 97) / 160.0, 0.0, 1.0);
 	VERTEX.y *= grow * grow * (3.0 - 2.0 * grow);
@@ -76,6 +99,11 @@ void fragment() {
 	vec3 colour = body + tint * line * 0.22 * (1.0 - is_top);
 	colour = mix(colour, mix(tint, vec3(1.0), 0.18) * (0.35 + 0.75 * at.y), edge * 0.85);
 	colour = mix(colour, mix(tint, vec3(1.0), 0.12), is_top * 0.9);
+	if (streets > 0.0 && is_top < 0.5) {
+		vec3 along = vec3(face.z, 0.0, -face.x);
+		// dark walls, the light comes from the windows
+		colour = mix(colour, tint * 0.035 + colour * 0.22 + windows(dot(here, along), metres), streets * (1.0 - edge * 0.5));
+	}
 	if (icon > 0.5) {
 		vec3 look = here - eye;
 		if (is_top > 0.5) {

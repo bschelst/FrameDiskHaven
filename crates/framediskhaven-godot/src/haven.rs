@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use framediskhaven_core::details::Details;
+use framediskhaven_core::film::{Film, Next};
 use framediskhaven_core::launch;
 use framediskhaven_core::model::{flag, Kind, ROOT};
 use framediskhaven_core::preview::{Page, Preview};
@@ -21,7 +22,7 @@ use framediskhaven_core::scan::Options;
 use framediskhaven_core::text::{date, display_name, human_size};
 use framediskhaven_core::watch::FolderWatcher;
 use framediskhaven_core::{FileClass, NodeId, Tree};
-use framediskhaven_layout::{pick, ring, touch, towers, LayoutParams, Tower};
+use framediskhaven_layout::{pick, ring, street, touch, towers, LayoutParams, Tower};
 use godot::classes::image::Format;
 use godot::classes::{INode, Image, Node};
 use godot::prelude::*;
@@ -54,6 +55,8 @@ struct FrameDiskHaven {
     refresh_gap: Duration,
     cancel_search: Arc<AtomicBool>,
     params: LayoutParams,
+    film: Option<Film>,
+    film_problem: String,
 }
 
 fn to_id(id: i64) -> NodeId {
@@ -99,6 +102,8 @@ impl INode for FrameDiskHaven {
             refresh_gap: REFRESH_MIN,
             cancel_search: Arc::new(AtomicBool::new(false)),
             params: LayoutParams::default(),
+            film: None,
+            film_problem: String::new(),
         }
     }
 }
@@ -144,6 +149,9 @@ impl FrameDiskHaven {
         total: i64,
         problem: GString,
     );
+    /// How big the disk is and what is free on it. Zero when nobody knows.
+    #[signal]
+    fn space_ready(total: i64, free: i64);
 
     #[func]
     fn start_scan(
@@ -231,6 +239,10 @@ impl FrameDiskHaven {
             Reply::Preview { generation, id, result } if generation == current => self.hand_out_preview(id, result),
             Reply::Details { generation, id, result } if generation == current => self.hand_out_details(id, result),
             Reply::View(result) => self.hand_out_view(result),
+            Reply::Space(found) => {
+                let (total, free) = found.map_or((0, 0), |s| (signed(s.total), signed(s.free)));
+                self.signals().space_ready().emit(total, free);
+            }
             Reply::LaunchFailed { path, problem } => {
                 let raw = PackedByteArray::from(path.as_os_str().as_bytes());
                 self.signals().launch_failed().emit(&raw, &GString::from(&problem));
@@ -382,6 +394,20 @@ impl FrameDiskHaven {
         tree.children(to_id(id)).filter_map(|c| tree.node(c)).filter(|n| n.kind != Kind::Dir).count() as i64
     }
 
+    /// The newest pictures directly in this folder.
+    #[func]
+    fn pictures(&self, id: i64, limit: i64) -> PackedInt64Array {
+        let Some(tree) = &self.tree else { return PackedInt64Array::new() };
+        let mut list: Vec<(i64, NodeId)> = tree
+            .children(to_id(id))
+            .filter_map(|c| tree.node(c).map(|n| (n, c)))
+            .filter(|(n, c)| n.kind == Kind::File && framediskhaven_core::preview::is_picture(tree.name(*c)))
+            .map(|(n, c)| (n.mtime, c))
+            .collect();
+        list.sort_unstable_by_key(|(time, c)| (std::cmp::Reverse(*time), *c));
+        list.iter().take(limit.clamp(0, MAX_CHILDREN) as usize).map(|(_, c)| i64::from(*c)).collect()
+    }
+
     /// Places the towers of a folder. Gives `buffer` for a MultiMesh with custom data, `count`,
     /// `hidden` (files that did not fit) and `top` (highest tower).
     #[func]
@@ -440,6 +466,13 @@ impl FrameDiskHaven {
     fn tower_width(&self, folder: i64, index: i64) -> f32 {
         let folder = self.folders.get(&to_id(folder));
         folder.and_then(|f| f.towers.get(usize::try_from(index).ok()?)).map_or(0.0, |t| t.width)
+    }
+
+    /// Where you can stand between the towers, as (x, distance to the nearest wall, z). Zero when there is no place.
+    #[func]
+    fn street_place(&self, folder: i64) -> Vector3 {
+        let found = self.folders.get(&to_id(folder)).and_then(|f| street(&f.towers));
+        found.map_or(Vector3::ZERO, |(x, z, room)| Vector3::new(x, room, z))
     }
 
     /// Which tower a hand touches, or -1. In the space of the disc.
@@ -525,6 +558,59 @@ impl FrameDiskHaven {
         if let Some(path) = self.tree.as_ref().and_then(|t| t.path(id)) {
             self.jobs.ask(Request::Details { id, generation: self.generation, path });
         }
+    }
+
+    /// The answer comes with `space_ready`.
+    #[func]
+    fn ask_space(&self) {
+        if let Some(path) = self.tree.as_ref().and_then(|t| t.path(ROOT)) {
+            self.jobs.ask(Request::Space { path });
+        }
+    }
+
+    /// Plays a video as small pictures, without sound. Only one at a time.
+    #[func]
+    fn start_film(&mut self, id: i64) {
+        self.stop_film();
+        let id = to_id(id);
+        let found = self.tree.as_ref().and_then(|t| t.node(id).filter(|n| n.kind == Kind::File).and(t.path(id)));
+        self.film = found.filter(|p| framediskhaven_core::film::is_video(p)).map(Film::start);
+    }
+
+    #[func]
+    fn stop_film(&mut self) {
+        self.film = None;
+        self.film_problem.clear();
+    }
+
+    #[func]
+    fn is_film_on(&self) -> bool {
+        self.film.is_some()
+    }
+
+    /// The next picture, or null when there is none yet. Ask it `film_rate` times in a second.
+    #[func]
+    fn film_frame(&mut self) -> Option<Gd<Image>> {
+        match self.film.as_ref()?.next() {
+            Next::Frame(frame) => to_image(frame.width, frame.height, frame.rgba),
+            Next::NotYet => None,
+            Next::Ended(problem) => {
+                self.film = None;
+                self.film_problem = problem;
+                None
+            }
+        }
+    }
+
+    /// Why the last video stopped, or nothing.
+    #[func]
+    fn film_problem(&self) -> GString {
+        GString::from(&self.film_problem)
+    }
+
+    #[func]
+    fn film_rate() -> i64 {
+        i64::from(framediskhaven_core::film::PER_SECOND)
     }
 
     /// Takes the raw path and not the id, so the viewer stays open when the tree changes.

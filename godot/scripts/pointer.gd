@@ -10,6 +10,8 @@ const REACH := 40.0
 
 var panels: Array[Panel3D] = []
 var city: City
+## Other things you can point at, they have the same pick() as the city.
+var others: Array[Node3D] = []
 var show_line := true
 var active := true
 ## Where the line begins to be drawn. What you point at does not change by this.
@@ -91,6 +93,10 @@ func update() -> void:
 		_set_hit({})
 	else:
 		found = city.pick(origin, along)
+		for other in others:
+			var hit: Dictionary = other.pick(origin, along)
+			if not hit.is_empty() and (found.is_empty() or hit.distance < found.distance):
+				found = hit
 		_set_hit(found)
 	_draw_line(found)
 

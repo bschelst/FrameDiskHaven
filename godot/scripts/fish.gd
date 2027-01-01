@@ -81,6 +81,14 @@ func swim(delta: float, clock: float, moon_way: Vector3) -> void:
 		_move(one, step, clock)
 
 
+func water_at(high: float) -> void:
+	_look.set_shader_parameter("sea_level", high)
+
+
+func feel_weather(storm: float) -> void:
+	_look.set_shader_parameter("storm", storm)
+
+
 ## Let the first fish that has nothing to do jump out of the water.
 func jump() -> void:
 	for one in _school:

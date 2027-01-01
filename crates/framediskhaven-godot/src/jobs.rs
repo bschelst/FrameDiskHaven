@@ -15,6 +15,7 @@ use framediskhaven_core::preview::{preview, view, Page, Preview};
 use framediskhaven_core::rank::{self, ClassTotal};
 use framediskhaven_core::scan::{lower_priority, scan, Event, Options, Progress};
 use framediskhaven_core::search::search;
+use framediskhaven_core::space::{space, Space};
 use framediskhaven_core::watch::Changes;
 use framediskhaven_core::{index, patch, FileClass, NodeId, Tree};
 
@@ -24,11 +25,13 @@ pub enum Ranking {
     Files,
     OldFiles,
     Recent,
+    /// The same as OldFiles, with its own number so the wall does not take the answer.
+    Wrecks,
 }
 
 impl Ranking {
     pub fn from_number(n: i64) -> Option<Self> {
-        [Self::Folders, Self::Files, Self::OldFiles, Self::Recent].get(usize::try_from(n).ok()?).copied()
+        [Self::Folders, Self::Files, Self::OldFiles, Self::Recent, Self::Wrecks].get(usize::try_from(n).ok()?).copied()
     }
 }
 
@@ -39,6 +42,7 @@ pub enum Request {
     Preview { id: NodeId, generation: u64, path: PathBuf },
     Details { id: NodeId, generation: u64, path: PathBuf },
     View { path: PathBuf, start: u64 },
+    Space { path: PathBuf },
 }
 
 pub enum Reply {
@@ -73,6 +77,8 @@ pub enum Reply {
         result: Result<Details, String>,
     },
     View(Result<Page, String>),
+    /// None when the system does not tell it.
+    Space(Option<Space>),
     /// A program that we started stopped with an error.
     LaunchFailed {
         path: PathBuf,
@@ -133,7 +139,10 @@ impl Jobs {
     }
 
     pub fn ask(&self, request: Request) {
-        let reads_file = matches!(request, Request::Preview { .. } | Request::Details { .. } | Request::View { .. });
+        let reads_file = matches!(
+            request,
+            Request::Preview { .. } | Request::Details { .. } | Request::View { .. } | Request::Space { .. }
+        );
         if let Some(tx) = if reads_file { &self.file_requests } else { &self.requests } {
             let _ = tx.send(request);
         }
@@ -279,7 +288,7 @@ fn answer(request: Request) -> Option<Reply> {
             let ids = match kind {
                 Ranking::Folders => rank::biggest_folders(&tree, scope, limit, true),
                 Ranking::Files => rank::biggest_files(&tree, scope, limit),
-                Ranking::OldFiles => rank::old_big_files(&tree, scope, limit, now()),
+                Ranking::OldFiles | Ranking::Wrecks => rank::old_big_files(&tree, scope, limit, now()),
                 Ranking::Recent => rank::changed_this_week(&tree, scope, limit, now()),
             };
             Reply::Rank { generation, kind, ids }
@@ -296,6 +305,7 @@ fn answer(request: Request) -> Option<Reply> {
         Request::Details { id, generation, path } => {
             Reply::Details { generation, id, result: details(&path).map_err(|e| e.to_string()) }
         }
+        Request::Space { path } => Reply::Space(space(&path).ok()),
         Request::View { path, start } => Reply::View(view(&path, start).map_err(|e| e.to_string())),
     })
 }

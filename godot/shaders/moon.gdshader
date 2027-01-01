@@ -32,5 +32,5 @@ void fragment() {
 	vec3 rock = texture(surface, UV).rgb;
 	rock = rock * rock * 3.4;
 	vec3 colour = rock * (light * vec3(0.98, 0.95, 0.88) + vec3(0.006, 0.009, 0.012));
-	ALBEDO = mix(colour, vec3(0.012, 0.017, 0.019), clouds(normalize(way)) * 0.9);
+	ALBEDO = mix(colour, vec3(0.012, 0.017, 0.019), max(clouds(normalize(way)) * 0.9, storm * 0.80));
 }

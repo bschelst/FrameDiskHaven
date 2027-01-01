@@ -5,6 +5,7 @@ extends Control
 
 signal view_file(path: PackedByteArray)
 signal enter_folder(id: int)
+signal go_there(id: int)
 signal changed
 signal closed
 
@@ -25,6 +26,9 @@ var _view: Button
 var _open: Button
 var _run: Button
 var _enter: Button
+var _there: Button
+## True under water, where you see the file but not its folder.
+var far_from_home := false
 var _ask := VBoxContainer.new()
 var _ask_text: Label
 var _ask_name: Label
@@ -93,7 +97,8 @@ func _make_buttons() -> void:
 	_view = UiKit.button("View", 30, func() -> void: view_file.emit(path))
 	_open = UiKit.button("Open with app", 30, _press_open)
 	_run = UiKit.button("Run", 30, _ask_about.bind(true))
-	for made: Button in [_enter, _view, _open, _run]:
+	_there = UiKit.button("To its folder", 30, func() -> void: go_there.emit(id))
+	for made: Button in [_there, _enter, _view, _open, _run]:
 		made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_buttons.add_child(made)
 
@@ -140,6 +145,7 @@ func show_item(item: int) -> void:
 	_show_question(false)
 	_fill([], [])
 	_enter.visible = info.is_dir
+	_there.visible = far_from_home
 	_open.visible = false
 	_view.visible = false
 	_run.visible = false
@@ -273,6 +279,14 @@ func _open_file(confirmed: bool) -> void:
 	if problem != "":
 		haven.ask_details(id)
 	_say("Asked your system to open it" if problem == "" else problem)
+
+
+## A message about this file from somewhere else in the app.
+func tell(item: int, text: String) -> void:
+	if item == id:
+		_remark = text
+		_say(text)
+		changed.emit()
 
 
 ## Comes a moment later, the card can show something else by then.

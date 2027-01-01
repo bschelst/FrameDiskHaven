@@ -6,6 +6,7 @@ extends Node3D
 const LID_ANGLE := 2.05
 const LID_THICK := 0.09
 const NOTHING_KNOWN := 6.0
+const FILM_BIGGER := 2.0
 
 var id := -1
 var folder := -1
@@ -22,6 +23,9 @@ var _content_look := ShaderMaterial.new()
 var _wide := 0.1
 var _high := 0.1
 var _shape := Vector2.ONE
+var _texture: ImageTexture
+# a film may be bigger than a photo
+var _bigger := 1.0
 var _motion: Tween
 
 
@@ -83,11 +87,23 @@ func setup(wide: float, high: float, data: Color, sides: Mesh, material: Materia
 func show_picture(picture: Image) -> void:
 	if picture == null or picture.is_empty():
 		return
-	_content_look.set_shader_parameter("picture", ImageTexture.create_from_image(picture))
+	_texture = ImageTexture.create_from_image(picture)
+	_content_look.set_shader_parameter("picture", _texture)
 	_content_look.set_shader_parameter("has_picture", 1.0)
 	var ratio := float(picture.get_width()) / picture.get_height()
 	_shape = Vector2(1.7, 1.7 / ratio) if ratio > 1.0 else Vector2(1.7 * ratio, 1.7)
 	set_amount(amount)
+
+
+## The next picture of a video. Twenty times a second, so the texture is used again.
+func show_frame(picture: Image) -> void:
+	if _texture and Vector2i(_texture.get_size()) == picture.get_size() and _texture.get_format() == picture.get_format():
+		_texture.update(picture)
+	else:
+		show_picture(picture)
+	if _bigger != FILM_BIGGER:
+		_bigger = FILM_BIGGER
+		set_amount(amount)
 
 
 func set_amount(value: float) -> void:
@@ -95,7 +111,7 @@ func set_amount(value: float) -> void:
 	# the lid goes first, then the inside comes up
 	_lid.rotation.x = -amount * LID_ANGLE
 	var out := smoothstep(0.25, 1.0, amount)
-	var size := _shape * _wide * lerpf(0.35, 0.95, out)
+	var size := _shape * _bigger * _wide * lerpf(0.35, 0.95, out)
 	_content.visible = out > 0.01
 	_content.scale = Vector3(maxf(size.x, 0.0001), maxf(size.y, 0.0001), 1.0)
 	_content.position = Vector3.UP * (_high + lerpf(-0.5 * _wide, size.y * 0.5 + 0.35 * _wide, out))

@@ -140,6 +140,26 @@ fn ring_radius(radii: &[f32], order: &[usize], p: &LayoutParams) -> f32 {
     high * (1.0 + 0.01 / PI)
 }
 
+/// A place between the towers where a person can stand, as x, z and how far the nearest wall is.
+/// Not at the border, you want to have towers all around you.
+pub fn street(towers: &[Tower]) -> Option<(f32, f32, f32)> {
+    const TRIES: usize = 400;
+    let reach = towers.iter().map(|t| t.x.hypot(t.z)).fold(0.0, f32::max) * 0.62;
+    let wall = |x: f32, z: f32| {
+        let gap = |t: &Tower| (x - t.x).abs().max((z - t.z).abs()) - t.width * 0.5;
+        towers.iter().map(gap).fold(f32::INFINITY, f32::min)
+    };
+    (0..TRIES)
+        .map(|n| {
+            let away = reach * (n as f32 / TRIES as f32).sqrt();
+            let (sin, cos) = (n as f32 * GOLDEN_ANGLE + 0.5).sin_cos();
+            (cos * away, sin * away)
+        })
+        .map(|(x, z)| (x, z, wall(x, z)))
+        .filter(|place| place.2.is_finite() && place.2 > 0.0)
+        .max_by(|a, b| a.2.total_cmp(&b.2))
+}
+
 /// First tower on the line, as index and distance. Origin and direction are in the space of the disc.
 pub fn pick(towers: &[Tower], origin: [f32; 3], dir: [f32; 3]) -> Option<(usize, f32)> {
     let ok = origin.iter().chain(&dir).all(|v| v.is_finite()) && dir.iter().any(|v| *v != 0.0);
@@ -209,6 +229,21 @@ mod tests {
             .collect();
         list.sort_unstable_by(|a, b| b.cmp(a));
         list
+    }
+
+    #[test]
+    fn a_street_is_never_in_a_wall() {
+        let p = LayoutParams::default();
+        assert!(street(&[]).is_none());
+        for (count, radius) in [(1usize, 0.6), (2, 0.7), (7, 0.8), (60, 1.2), (1500, 1.7), (4000, 1.7)] {
+            let list = towers(&vec![1 << 30; count], radius, &p);
+            let (x, z, room) = street(&list).unwrap();
+            assert!(room > 0.005 && x.hypot(z) < radius, "{count}: {room}");
+            for t in &list {
+                let inside = (x - t.x).abs() < t.width * 0.5 && (z - t.z).abs() < t.width * 0.5;
+                assert!(!inside, "{count}");
+            }
+        }
     }
 
     #[test]

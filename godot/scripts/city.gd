@@ -47,6 +47,8 @@ var _lit: Dictionary[int, bool] = {}
 var _selected := -1
 var _hovered := -1
 var _motion: Tween
+var _signs := StreetSigns.new()
+var _names_gone := 0.0
 var _font: Font = preload("res://fonts/SairaSemiCondensed-Medium.ttf")
 var _bold: Font = preload("res://fonts/SairaSemiCondensed-Bold.ttf")
 
@@ -103,6 +105,8 @@ func _ready() -> void:
 	_tag.no_depth_test = true
 	_tag.visible = false
 	add_child(_tag)
+	_signs.city = self
+	add_child(_signs)
 
 
 ## Shows folder `id`. `from` is where the old city had that folder, in our own space.
@@ -120,6 +124,7 @@ func show_folder(id: int, animate: bool) -> void:
 	_tower_material.set_shader_parameter("reveal", 1.0)
 	if animate:
 		_play_entry(from)
+	_signs.renew()
 	entered.emit(id)
 
 
@@ -140,6 +145,26 @@ func _play_entry(from: Dictionary) -> void:
 
 func _set_reveal(value: float) -> void:
 	_tower_material.set_shader_parameter("reveal", value)
+
+
+## You walk between the blocks now: windows in the walls, and a name on every block close to you.
+func show_streets(amount: float, signs: bool = false) -> void:
+	_tower_material.set_shader_parameter("streets", amount)
+	_signs.visible = signs
+	_signs.renew()
+
+
+## The names above the blocks grow with the city, on the street they would be as big as a house. 1 is gone.
+func fade_names(amount: float) -> void:
+	_names_gone = clampf(amount, 0.0, 1.0)
+	for label: Label3D in _named.values():
+		# the transparency property does nothing in the mobile renderer
+		label.modulate.a = 1.0 - _names_gone
+		label.outline_modulate.a = 1.0 - _names_gone
+
+
+func in_streets() -> bool:
+	return _signs.visible
 
 
 func _place_of(id: int) -> Dictionary:
@@ -409,6 +434,8 @@ func _drop_open() -> void:
 
 ## Which block does this fingertip touch? World space, the same answer as pick().
 func touch(point: Vector3, reach: float) -> Dictionary:
+	if not is_visible_in_tree():
+		return {}
 	var at := global_transform.affine_inverse() * point
 	var near := reach / maxf(global_basis.get_scale().x, 0.001)
 	for disc in _discs:
@@ -435,7 +462,7 @@ func is_selected(id: int) -> bool:
 ## Does this point touch the lid of the open block? World space, `spare` in metres of your room.
 func touch_lid(point: Vector3, spare: float) -> Dictionary:
 	var size := maxf(global_basis.get_scale().x, 0.001)
-	if _open == null or not _open.is_at_lid(point, spare / size):
+	if _open == null or not is_visible_in_tree() or not _open.is_at_lid(point, spare / size):
 		return {}
 	return { "id": _open.id, "is_dir": false, "folder": _open.folder, "index": _open.index, "point": point, "distance": 0.0, "way": _open.lid_way(), "wide": _open._wide * size }
 
@@ -479,6 +506,13 @@ func show_picture(id: int, picture: Image) -> void:
 		_open.show_picture(picture)
 
 
+func show_frame(id: int, picture: Image) -> void:
+	_picture_id = id
+	_picture = picture
+	if _open and _open.id == id:
+		_open.show_frame(picture)
+
+
 ## Call before new ids come in, the old ones mean nothing then.
 func forget_ids() -> void:
 	if _picture_id != _selected:
@@ -497,23 +531,23 @@ func hover(hit: Dictionary) -> void:
 	var old := _hovered
 	_hovered = id
 	_refresh_light([old, id])
-	_show_tag(id)
+	_show_tag(id, hit.get("point", anchor_of(id)) if in_streets() else anchor_of(id))
 
 
 ## Name and size of the thing you point at.
-func _show_tag(id: int) -> void:
+func _show_tag(id: int, spot: Vector3) -> void:
 	var info: Dictionary = haven.info(id) if id >= 0 else {}
 	_tag.visible = not info.is_empty() and id != focus and _is_shown(id) and not (_open and _open.id == id)
 	for named: int in _named:
 		_named[named].visible = not _tag.visible
 	if _tag.visible:
-		_tag.text = "%s\n%s\n%s" % [_short(info.name, 34), info.size_text, "Folder" if info.is_dir else info.class_name]
-		_tag.position = global_transform.affine_inverse() * anchor_of(id) + Vector3(0.0, 0.2, 0.0)
+		_tag.text = "%s\n%s\n%s" % [short_name(info.name, 34), info.size_text, "Folder" if info.is_dir else info.class_name]
+		_tag.position = global_transform.affine_inverse() * spot + (Vector3.ZERO if in_streets() else Vector3(0.0, 0.2, 0.0))
 		var eye := get_viewport().get_camera_3d()
 		if eye:
 			# the same size for your eye, near or far
-			var away := eye.global_position.distance_to(anchor_of(id))
-			_tag.pixel_size = maxf(0.0011, 0.00047 * away / global_basis.get_scale().x)
+			var away := eye.global_position.distance_to(spot)
+			_tag.pixel_size = maxf(0.0 if in_streets() else 0.0011, 0.00047 * away / global_basis.get_scale().x)
 
 
 func _is_shown(id: int) -> bool:
@@ -527,6 +561,8 @@ func _is_shown(id: int) -> bool:
 
 ## What is on this line, in world space? Gives id, folder flag, point and distance, or nothing.
 func pick(origin: Vector3, direction: Vector3) -> Dictionary:
+	if not is_visible_in_tree():
+		return {}
 	var back := global_transform.affine_inverse()
 	var from := back * origin
 	var along := (back.basis * direction).normalized()
@@ -591,16 +627,17 @@ func _add_labels() -> void:
 			# above the towers, below the disc the middle one would hide it
 			var at: Vector3 = disc.at + Vector3(0.0, disc.top + 0.34, 0.0)
 			var open: bool = info.get("incomplete", false)
-			_label("%s\n%s%s" % [_short(info.name, 24), info.size_text, "\nnot complete" if open else ""], at, 0.0021, Palette.WARN if open else Palette.TEXT)
+			_label("%s\n%s%s" % [short_name(info.name, 24), info.size_text, "\nnot complete" if open else ""], at, 0.0021, Palette.WARN if open else Palette.TEXT)
 		elif disc.kind == Kind.UP:
-			_label("Back up to  %s" % _short(info.name, 24), disc.at + Vector3(0.0, -0.22, 0.0), 0.0018, Palette.BRAND)
+			_label("Back up to  %s" % short_name(info.name, 24), disc.at + Vector3(0.0, -0.22, 0.0), 0.0018, Palette.BRAND)
 	var ids: PackedInt64Array = haven.tower_ids(focus)
 	var top: float = _discs[0].top
 	for n in mini(ids.size(), TOWER_LABELS):
 		var place: Vector3 = haven.tower_place(focus, n)
 		var info: Dictionary = haven.info(ids[n])
 		# all count from the highest tower, so they can never land on one height
-		_named[ids[n]] = _label(_short(info.name, 22), Vector3(place.x, top + 0.10 + 0.14 * float(TOWER_LABELS - 1 - n), place.z), 0.0012, Palette.TEXT)
+		_named[ids[n]] = _label(short_name(info.name, 22), Vector3(place.x, top + 0.10 + 0.14 * float(TOWER_LABELS - 1 - n), place.z), 0.0012, Palette.TEXT)
+	fade_names(_names_gone)
 	if ids.is_empty():
 		_label("No files here, only folders", Vector3(0.0, 0.12, 0.0), 0.0012, Palette.DIM)
 	if hidden_files > 0:
@@ -619,6 +656,7 @@ func _label(text: String, at: Vector3, pixel: float, colour: Color) -> Label3D:
 	label.position = at
 	label.pixel_size = pixel
 	label.modulate = colour
+	label.outline_modulate.a = 1.0
 	label.visible = true
 	return label
 
@@ -639,7 +677,7 @@ func _make_label(text: String, at: Vector3, pixel: float, colour: Color, font: F
 	return label
 
 
-static func _short(text: String, length: int) -> String:
+static func short_name(text: String, length: int) -> String:
 	return text if text.length() <= length else text.left(length - 6) + "…" + text.right(5)
 
 

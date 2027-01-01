@@ -33,7 +33,7 @@ void vertex() {
 	vec3 move = vec3(0.0);
 	for (int n = 0; n < COUNT; n++) {
 		float turn = turn_of(WAVES[n], at);
-		float tall = WAVES[n].w * seen(WAVES[n], far);
+		float tall = WAVES[n].w * seen(WAVES[n], far) * swell();
 		// the water goes round in circles, so the tops are sharper than the valleys
 		move += vec3(-WAVES[n].x * sin(turn), cos(turn), -WAVES[n].y * sin(turn)) * tall;
 	}
@@ -56,6 +56,7 @@ void fragment() {
 		float k = TAU / WAVES[n].z;
 		slope -= WAVES[n].xy * k * WAVES[n].w * sin(turn_of(WAVES[n], calm_place)) * seen(WAVES[n], far);
 	}
+	slope *= swell();
 	// every size goes at the speed of its own waves, a bit turned so the seams never meet
 	vec4 one = texture(waves, calm_place / 29.0 - vec2(0.027, 0.075) * clock);
 	vec4 two = texture(waves, mat2(vec2(0.88, 0.47), vec2(-0.47, 0.88)) * calm_place / 11.0 - vec2(0.020, 0.128) * clock);
@@ -75,7 +76,7 @@ void fragment() {
 	// the clouds with the glow of the moon in them, mirrored
 	float near = max(dot(mirror, moon_way), 0.0);
 	// one blurry look at the clouds is enough, sharp ones give hard spots on the water
-	float thick = smoothstep(0.36, 0.72, textureLod(cloud_noise, mirror.xz / (mirror.y + 0.42) * 0.16 + vec2(0.0011, 0.0004) * clock, 4.0).r);
+	float thick = smoothstep(mix(0.36, 0.16, storm), mix(0.72, 0.52, storm), textureLod(cloud_noise, mirror.xz / (mirror.y + 0.42) * 0.16 + vec2(0.0011, 0.0004) * clock, 4.0).r);
 	vec3 above = mix(air(mirror), cloud * (0.55 + 1.5 * near * near * near), thick * 0.85);
 
 	// light goes through the thin top of a wave
@@ -100,7 +101,7 @@ void fragment() {
 	colour += lamp * (glint * 1.1 + 0.05 * close * side);
 
 	// foam only where a high wave breaks, in threads
-	float breaks = smoothstep(0.30, 0.85, height + (wide.b - 0.5) * 0.7);
+	float breaks = smoothstep(0.30, 0.85, height / mix(1.0, 1.45, storm) + (wide.b - 0.5) * 0.7);
 	float foam = breaks * smoothstep(0.20, 0.85, one.a * 0.75 + two.a * 0.55) * (1.0 - smoothstep(60.0, 220.0, far));
 	// a bit of white along the hull
 	foam = max(foam, (1.0 - smoothstep(2.5, 5.5, beside)) * smoothstep(0.35, 0.8, one.a + two.a * 0.6));
@@ -120,8 +121,8 @@ void fragment() {
 		colour += white * flash * lit * (0.035 + 0.16 * shine * thick + crest * 0.55 * max(dot(up, a), 0.0) + 0.25 * foam);
 	}
 
-	// mist hides the end
-	colour = mix(colour, air(look), smoothstep(0.962, 0.994, 1.0 + look.y));
+	// mist hides the end, and rain makes more of it
+	colour = mix(colour, air(look), smoothstep(mix(0.962, 0.900, storm), 0.994, 1.0 + look.y));
 	// against bands in the dark, the same as in the sky
 	float noise = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	ALBEDO = max(colour + (noise - 0.5) / 700.0, vec3(0.0));

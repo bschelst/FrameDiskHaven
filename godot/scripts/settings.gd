@@ -15,6 +15,8 @@ var vignette := true
 var sound := true
 var moving_lights := true
 var lightning := true
+var weather := true
+var gallery := true
 var dark_hands := false
 var vibration := true
 var bookmarks: Array[PackedByteArray] = []
@@ -41,6 +43,8 @@ func load_file() -> void:
 	sound = _flag(file, "view", "sound", sound)
 	moving_lights = _flag(file, "view", "moving_lights", moving_lights)
 	lightning = _flag(file, "view", "lightning", lightning)
+	weather = _flag(file, "view", "weather", weather)
+	gallery = _flag(file, "view", "gallery", gallery)
 	dark_hands = _flag(file, "view", "dark_hands", dark_hands)
 	vibration = _flag(file, "view", "vibration", vibration)
 	var list: Variant = file.get_value("bookmarks", "paths", [])
@@ -61,6 +65,8 @@ func save_file() -> void:
 	file.set_value("view", "sound", sound)
 	file.set_value("view", "moving_lights", moving_lights)
 	file.set_value("view", "lightning", lightning)
+	file.set_value("view", "weather", weather)
+	file.set_value("view", "gallery", gallery)
 	file.set_value("view", "dark_hands", dark_hands)
 	file.set_value("view", "vibration", vibration)
 	file.set_value("bookmarks", "paths", bookmarks.map(func(b: PackedByteArray) -> String: return b.hex_encode()))

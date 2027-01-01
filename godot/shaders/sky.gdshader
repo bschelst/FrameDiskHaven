@@ -24,10 +24,10 @@ vec3 above(vec3 look) {
 	vec3 back = air(look);
 	float thick = clouds(look);
 	float near = max(dot(look, moon_way), 0.0);
-	// the edge of a cloud lets the moon through, the middle does not
+	// the edge of a cloud lets the moon through, the middle does not. In a storm nearly nothing does
 	float edge = thick * (1.0 - thick) * 4.0;
 	back += vec3(0.030, 0.036, 0.040) * pow(near, 90.0) * (1.0 - thick);
-	return mix(back, cloud * 0.35, thick * 0.8) + cloud * edge * (0.10 + 1.6 * pow(near, 14.0));
+	return mix(back, cloud * 0.35, thick * 0.8) + cloud * edge * (0.10 + 1.6 * pow(near, 14.0)) * (1.0 - 0.45 * storm);
 }
 
 void fragment() {

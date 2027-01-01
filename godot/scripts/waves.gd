@@ -10,6 +10,14 @@ const WAVES: Array[Vector4] = [
 	Vector4(0.09, 1.00, 4.1, 0.030)
 ]
 
+## How much higher the waves are now, 1 is a calm night. Set it with weather().
+static var swell := 1.0
+
+
+## The same sum as swell() in the shader.
+static func weather(storm: float) -> void:
+	swell = 1.0 + 1.05 * storm
+
 
 ## How high the water is here. Small waves are gone far away, just like in the shader.
 static func height(at: Vector3, clock: float) -> float:
@@ -19,4 +27,4 @@ static func height(at: Vector3, clock: float) -> float:
 		var k := TAU / wave.z
 		var seen := 1.0 - smoothstep(wave.z * 6.0, wave.z * 24.0, far)
 		sum += cos(k * (wave.x * at.x + wave.y * at.z) - sqrt(9.81 * k) * clock) * wave.w * seen
-	return sum
+	return sum * swell

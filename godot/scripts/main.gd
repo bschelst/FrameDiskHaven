@@ -6,6 +6,10 @@ const WORLD_HOME := Vector3(0.0, 0.62, -2.9)
 const POLL_SECONDS := 0.1
 const NODE_LIMIT := 2_000_000
 const HISTORY := 50
+const SPACE_SECONDS := 60.0
+## The number of the ranking for the wrecks, see jobs.rs.
+const WRECKS := 4
+const PULL_UNDER := Harbour.SEA_DEEP
 
 var haven: Node = ClassDB.instantiate(&"FrameDiskHaven")
 var settings := Settings.new()
@@ -21,6 +25,11 @@ var wall_view := WallView.new()
 var info_view := InfoView.new()
 var wrist_view := WristView.new()
 var viewer_view := ViewerView.new()
+var gallery := Gallery.new()
+var projector := Projector.new()
+var deep := Deep.new()
+var inside := Inside.new()
+var dive := Dive.new()
 var xr_rig: XrRig
 var desktop_rig: DesktopRig
 
@@ -29,6 +38,10 @@ var _focus_path := PackedByteArray()
 var _selected_path := PackedByteArray()
 var _back: Array[PackedByteArray] = []
 var _since_poll := 0.0
+var _since_space := 0.0
+## How big the disk is and what is free, in bytes.
+var _space_total := 0
+var _space_free := 0
 var _asleep := false
 var _scan_next := false
 var _covered := false
@@ -37,6 +50,9 @@ var _away := false
 var _last_eye_ratio := 0.0
 var _xr: XRInterface
 var _args := {}
+var _deck := MeshInstance3D.new()
+# the wall is in the way on a trip, so it closes and comes back after it
+var _wall_waits := false
 
 
 func _ready() -> void:
@@ -56,11 +72,13 @@ func _ready() -> void:
 	_make_panels()
 	if not _start_xr():
 		_start_desktop()
+	_make_trips()
 	_connect_all()
 	_apply_settings()
 	_scan(true)
 	_start_dev_tool("shot", "res://scripts/dev_shots.gd")
 	_start_dev_tool("selftest", "res://scripts/dev_test.gd")
+	_start_dev_tool("triptest", "res://scripts/dev_test_trips.gd")
 
 
 ## Pictures and self test. These scripts are not in the exported app.
@@ -92,16 +110,41 @@ func _make_surroundings() -> void:
 	add_child(node)
 	add_child(harbour)
 	harbour.thunder.connect(sounds.thunder)
-	var deck := MeshInstance3D.new()
 	var plate := PlaneMesh.new()
 	plate.size = Vector2(2.0, 2.0)
-	deck.mesh = plate
+	_deck.mesh = plate
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://shaders/deck.gdshader")
 	material.set_shader_parameter("brand", Palette.BRAND)
-	deck.material_override = material
-	deck.scale = Vector3(0.85, 1.0, 0.85)
-	add_child(deck)
+	_deck.material_override = material
+	_deck.scale = Vector3(0.85, 1.0, 0.85)
+	add_child(_deck)
+
+
+## Everything that takes you somewhere else, or brings something to you.
+func _make_trips() -> void:
+	var rig: Node3D = xr_rig if xr_rig else desktop_rig
+	var camera: Camera3D = xr_rig.camera if xr_rig else desktop_rig.camera
+	for helper: Node in [gallery, projector, deep]:
+		helper.set("haven", haven)
+		add_child(helper)
+	gallery.city = city
+	projector.city = city
+	deep.build()
+	inside.world = world
+	inside.city = city
+	inside.rig = rig
+	add_child(inside)
+	dive.world = world
+	dive.harbour = harbour
+	dive.deep = deep
+	dive.rig = rig
+	add_child(dive)
+	dive.setup(camera)
+	_pointer.others = [gallery, deep]
+	inside.changed.connect(_on_inside)
+	dive.changed.connect(_on_dive)
+	projector.problem.connect(info_view.tell)
 
 
 func _make_panels() -> void:
@@ -114,7 +157,7 @@ func _make_panels() -> void:
 	viewer.setup(viewer_view, Vector2i(1280, 1000), 1.5, 14)
 	info.movable = true
 	viewer.movable = true
-	wrist.setup(wrist_view, Vector2i(620, 420), 0.22, 20)
+	wrist.setup(wrist_view, Vector2i(620, 540), 0.22, 20)
 	add_child(wall)
 	add_child(info)
 	add_child(viewer)
@@ -179,6 +222,8 @@ func _start_desktop() -> void:
 	desktop_rig.toggle_wall.connect(_toggle_wall)
 	desktop_rig.reset_view.connect(_reset_view)
 	desktop_rig.typed.connect(_on_typed)
+	desktop_rig.step_in.connect(_toggle_inside)
+	desktop_rig.dive.connect(_toggle_dive)
 
 
 func _connect_all() -> void:
@@ -189,16 +234,21 @@ func _connect_all() -> void:
 	haven.scan_progress.connect(_on_progress)
 	haven.tree_changed.connect(_on_tree)
 	haven.scan_stopped.connect(_on_stopped)
-	haven.ranking_ready.connect(func(_k: int, _i: PackedInt64Array) -> void: wall.redraw())
+	haven.ranking_ready.connect(_on_ranking)
 	haven.classes_ready.connect(func(_s: PackedInt64Array, _f: PackedInt64Array) -> void: wall.redraw())
+	haven.space_ready.connect(_on_space)
 	haven.search_ready.connect(func(_i: PackedInt64Array) -> void: wall.redraw())
 	haven.preview_ready.connect(func(id: int, _t: String, picture: Image, _e: String) -> void:
-		info.redraw()
-		city.show_picture(id, picture))
+		if id == info_view.id:
+			info.redraw()
+			if not projector.is_playing():
+				city.show_picture(id, picture)
+		gallery.take(id, picture))
 	haven.details_ready.connect(func(_i: int, _l: PackedStringArray, _v: PackedStringArray, _a: bool, _b: bool, _c: bool) -> void: info.redraw())
 	info_view.changed.connect(info.redraw)
 	info_view.enter_folder.connect(_enter)
 	info_view.view_file.connect(_view_file)
+	info_view.go_there.connect(_go_to)
 	info_view.closed.connect(_close_info)
 	viewer_view.changed.connect(viewer.redraw)
 	viewer_view.closed.connect(_close_viewer)
@@ -215,6 +265,9 @@ func _connect_all() -> void:
 	wrist_view.toggle_wall.connect(_toggle_wall)
 	wrist_view.reset_view.connect(_reset_view)
 	wrist_view.bookmark.connect(_toggle_bookmark)
+	wrist_view.step_in.connect(_toggle_inside)
+	wrist_view.dive.connect(_toggle_dive)
+	wrist_view.pictures.connect(_toggle_pictures)
 
 
 func _process(delta: float) -> void:
@@ -226,8 +279,14 @@ func _process(delta: float) -> void:
 			_scan(false)
 	if _asleep:
 		return
+	_since_space += delta
+	if _since_space >= SPACE_SECONDS:
+		_ask_space()
+	sounds.rain(harbour.rain_now() if settings.moving_lights and not dive.active else 0.0)
+	sounds.under_water(dive.active)
+	_watch_trips()
 	if xr_rig:
-		xr_rig.update(delta, city.is_entering())
+		xr_rig.update(delta, city.is_entering() or inside.is_moving() or dive.is_moving())
 	elif desktop_rig:
 		desktop_rig.typing = wall.visible and wall_view.tab == WallView.Tab.SEARCH
 		desktop_rig.update(delta)
@@ -260,7 +319,12 @@ func _set_refresh_rate() -> void:
 
 func _apply_settings() -> void:
 	sounds.enabled = settings.sound
-	harbour.run(settings.moving_lights, _asleep, settings.lightning)
+	_show_space()
+	_run_background()
+	if gallery.enabled != settings.gallery:
+		gallery.enabled = settings.gallery
+		gallery.show_folder(city.focus)
+	_show_trip()
 	if _asleep or not (settings.sound and settings.moving_lights and settings.lightning):
 		sounds.hush()
 	if xr_rig:
@@ -272,6 +336,14 @@ func _apply_settings() -> void:
 		Engine.max_fps = 30
 	else:
 		Engine.max_fps = 90
+
+
+## Under water nobody sees the harbour, so then it rests.
+func _run_background() -> void:
+	harbour.run(settings.moving_lights, _asleep or dive.active, settings.lightning)
+	gallery.moves = settings.moving_lights
+	deep.moves = settings.moving_lights
+	deep.asleep = _asleep
 
 
 func _on_session_state(covered: bool, unseen: bool) -> void:
@@ -295,9 +367,13 @@ func _set_asleep(asleep: bool, hidden: bool) -> void:
 	if asleep == _asleep:
 		return
 	_asleep = asleep
-	harbour.run(settings.moving_lights, asleep, settings.lightning)
+	_run_background()
 	if asleep or not (settings.sound and settings.moving_lights and settings.lightning):
 		sounds.hush()
+	if asleep:
+		sounds.rain(0.0)
+		sounds.under_water(false)
+		projector.stop()
 	if xr_rig:
 		xr_rig.let_go()
 		_set_refresh_rate()
@@ -359,17 +435,45 @@ func _on_stopped(problem: String) -> void:
 func _on_tree(finished: bool, live: bool) -> void:
 	city.forget_ids()
 	wall_view.forget_ids()
+	deep.forget_ids()
 	var id: int = _nearest(_focus_path)
 	_show(id, city.focus < 0, live)
 	var selected: int = haven.find(_selected_path) if not _selected_path.is_empty() else -1
 	if selected >= 0 and info.visible:
 		# also with the viewer open: the card may never keep a number from the old tree
-		city.select(selected, true)
+		if dive.active:
+			deep.select(selected)
+		else:
+			city.select(selected, true)
+		projector.renew(selected)
 		info_view.renew(selected)
 	else:
+		projector.stop()
 		info.set_open(false)
+	if dive.active:
+		_ask_wrecks()
+	if finished:
+		_ask_space()
 	if finished and not live:
 		_say("Ready:  %s files and folders" % UiKit.number(haven.node_count()))
+
+
+func _ask_space() -> void:
+	_since_space = 0.0
+	haven.ask_space()
+
+
+func _on_space(total: int, free: int) -> void:
+	_space_total = total
+	_space_free = free
+	_show_space()
+
+
+## A full disk gives bad weather.
+func _show_space() -> void:
+	harbour.storm_goal = Weather.storm_of(_space_total, _space_free) if settings.weather and settings.moving_lights else 0.0
+	wrist_view.set_space(Weather.line(_space_total, _space_free, haven.size_text(_space_free), settings.weather and settings.moving_lights))
+	wrist.redraw()
 
 
 ## The folder itself, or the first one above it that still exists.
@@ -384,6 +488,9 @@ func _nearest(path: PackedByteArray) -> int:
 
 
 func _show(id: int, animate: bool, live: bool = false) -> void:
+	# the folder where you stand in can disappear
+	if haven.path_of(id) != _focus_path:
+		inside.step_out(false)
 	city.show_folder(id, animate and settings.smooth_flight)
 	_focus_path = haven.path_of(id)
 	haven.watch(city.shown_folders())
@@ -391,11 +498,15 @@ func _show(id: int, animate: bool, live: bool = false) -> void:
 	wrist.redraw()
 	wall_view.set_focus_folder(id, live)
 	wall.redraw()
+	gallery.show_folder(id)
+	inside.make_room()
+	_show_trip()
 
 
 func _enter(id: int, remember: bool = true) -> void:
 	if id < 0 or id == city.focus:
 		return
+	_end_trips()
 	if remember:
 		_back.append(_focus_path)
 		if _back.size() > HISTORY:
@@ -425,6 +536,8 @@ func _go_to(id: int) -> void:
 	var item: Dictionary = haven.info(id)
 	if item.is_empty():
 		return
+	if dive.active or dive.is_moving():
+		_end_trips()
 	if item.is_dir:
 		_enter(id)
 	else:
@@ -434,6 +547,8 @@ func _go_to(id: int) -> void:
 
 func _on_hovered(hit: Dictionary) -> void:
 	city.hover(hit)
+	gallery.hover(hit.get("id", -1))
+	deep.hover(hit.get("id", -1))
 	if not hit.is_empty():
 		sounds.play(&"point", hit.point)
 		if xr_rig:
@@ -459,9 +574,18 @@ func _on_selected(hit: Dictionary) -> void:
 
 func _select(id: int) -> void:
 	_selected_path = haven.path_of(id)
-	city.select(id)
+	info_view.far_from_home = dive.active
+	if dive.active:
+		deep.select(id)
+	else:
+		city.select(id)
+		# in a very full folder not every file has a block to play above
+		if haven.tower_ids(city.focus).has(id):
+			projector.play(id)
+		else:
+			projector.stop()
 	info_view.show_item(id)
-	_place_info(city.anchor_of(id))
+	_place_info(deep.anchor_of(id) if dive.active else city.anchor_of(id))
 	info.set_open(true)
 
 
@@ -515,7 +639,9 @@ func _place_info(anchor: Vector3) -> void:
 func _close_info() -> void:
 	viewer.set_open(false)
 	_selected_path = PackedByteArray()
+	projector.stop()
 	city.select(-1)
+	deep.select(-1)
 	info.set_open(false)
 
 
@@ -527,10 +653,111 @@ func _toggle_wall() -> void:
 func _reset_view() -> void:
 	info.moved = false
 	viewer.moved = false
+	if dive.active:
+		if not dive.is_moving():
+			deep.transform = Transform3D.IDENTITY
+		return
+	dive.come_up(false)
+	inside.forget()
 	world.transform = Transform3D(Basis.IDENTITY, WORLD_HOME)
 	_place_wall()
 	if info.visible and city.is_selected(info_view.id):
 		_place_info(city.anchor_of(info_view.id))
+
+
+func _on_ranking(kind: int, ids: PackedInt64Array) -> void:
+	if kind == WRECKS:
+		deep.show_files(ids)
+	else:
+		wall.redraw()
+
+
+func _ask_wrecks() -> void:
+	haven.ask_ranking(WRECKS, 0, 40)
+
+
+func _toggle_inside() -> void:
+	if dive.active or dive.is_moving():
+		return
+	if inside.active:
+		_close_info()
+		inside.step_out(settings.smooth_flight)
+	else:
+		_close_info()
+		inside.step_in(get_viewport().get_camera_3d().global_transform, settings.smooth_flight)
+
+
+func _toggle_dive() -> void:
+	if dive.is_moving():
+		return
+	_close_info()
+	if dive.active:
+		dive.come_up(settings.smooth_flight)
+		return
+	if not haven.has_tree():
+		return
+	if inside.active or inside.is_moving():
+		inside.step_out(false)
+	_ask_wrecks()
+	dive.go_down(world.global_transform, settings.smooth_flight)
+
+
+func _toggle_pictures() -> void:
+	settings.gallery = not settings.gallery
+	settings.save_file()
+	_apply_settings()
+	wall_view.refresh_options()
+
+
+## Back in the harbour at once, for when you go to another folder.
+func _end_trips() -> void:
+	dive.come_up(false)
+	inside.step_out(false)
+
+
+func _on_inside(_now: bool) -> void:
+	_make_room()
+
+
+func _on_dive(under: bool) -> void:
+	_deck.visible = not under
+	if under:
+		sounds.hush()
+	_run_background()
+	_make_room()
+
+
+## On a trip the wall and the pictures are in the way.
+func _make_room() -> void:
+	var away := inside.active or dive.active
+	gallery.visible = not away
+	if away and wall_view.open:
+		_wall_waits = true
+		_toggle_wall()
+	elif not away and _wall_waits:
+		_wall_waits = false
+		if not wall_view.open:
+			_toggle_wall()
+	_show_trip()
+
+
+func _show_trip() -> void:
+	wrist_view.show_trip(inside.active, not dive.active and city.focus >= 0 and haven.direct_files(city.focus) > 0, dive.active, settings.gallery)
+	wrist.redraw()
+
+
+func _watch_trips() -> void:
+	inside.watch()
+	if dive.watch(get_viewport().get_camera_3d().global_position):
+		_toggle_dive()
+	# pulling yourself down until the sea is above your head is diving too
+	var pulled := world.global_position.y - WORLD_HOME.y
+	if pulled > PULL_UNDER and world.scale.x < 3.0 and not (dive.active or dive.is_moving() or inside.active or inside.is_moving() or city.is_entering()):
+		_close_info()
+		_ask_wrecks()
+		var home := world.global_transform
+		home.origin.y = WORLD_HOME.y
+		dive.go_down(home, settings.smooth_flight)
 
 
 func _toggle_bookmark() -> void:

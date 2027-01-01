@@ -1,14 +1,19 @@
 # Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name Sounds
 extends Node3D
-## Short tones, made at the start, and the thunder from a file (scripts/make_thunder.py).
+## Short tones, made at the start, and longer sounds from files (scripts/make_thunder.py, make_rain.py, make_deep.py).
 
 const RATE := 22050
 const THUNDER_LATE := 0.35
+const RAIN_LOUD := -20.0
+const DEEP_LOUD := -13.0
+const SILENT := -60.0
 
 var enabled := true
 var _player := AudioStreamPlayer3D.new()
 var _far := AudioStreamPlayer3D.new()
+var _rain := AudioStreamPlayer.new()
+var _deep := AudioStreamPlayer.new()
 var _storm := 0
 var _tones: Dictionary[StringName, AudioStreamWAV] = {}
 
@@ -22,6 +27,12 @@ func _ready() -> void:
 	_far.volume_db = -11.0
 	_far.stream = preload("res://sounds/thunder.wav")
 	add_child(_far)
+	_rain.stream = preload("res://sounds/rain.wav")
+	_rain.volume_db = SILENT
+	add_child(_rain)
+	_deep.stream = preload("res://sounds/deep.wav")
+	_deep.volume_db = DEEP_LOUD
+	add_child(_deep)
 	_tones[&"point"] = _tone([1320.0], 0.03)
 	_tones[&"select"] = _tone([660.0, 990.0], 0.13)
 	_tones[&"enter"] = _tone([220.0, 330.0, 495.0], 0.45)
@@ -44,6 +55,21 @@ func thunder(at: Vector3) -> void:
 		return
 	_far.global_position = at
 	_far.play()
+
+
+## The rain and the wind, 0 is nothing. Call it as often as you want.
+func rain(amount: float) -> void:
+	var loud := enabled and amount > 0.01
+	if loud:
+		_rain.volume_db = RAIN_LOUD + linear_to_db(clampf(amount, 0.05, 1.0))
+	if loud != _rain.playing:
+		_rain.playing = loud
+
+
+func under_water(under: bool) -> void:
+	var loud := enabled and under
+	if loud != _deep.playing:
+		_deep.playing = loud
 
 
 ## Stops the thunder, also the one that still has to come.

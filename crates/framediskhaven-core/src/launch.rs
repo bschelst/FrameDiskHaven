@@ -1,9 +1,9 @@
 // Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
-//! Starts other programs. The only place that does, and only after the user confirmed it.
+//! Starts other programs. The only place that does. Files themselves only start after the user confirmed it.
 //! No shell comes near a file name here.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use rustix::fs::Access;
@@ -145,6 +145,58 @@ fn open_problem(status: ExitStatus) -> String {
         Some(3) => "Your system has no app for this kind of file".into(),
         Some(code) => format!("Your system could not open it (error {code})"),
         None => "Your system could not open it".into(),
+    }
+}
+
+/// The ffmpeg that is busy with one video.
+pub struct Decoder(Child);
+
+impl Decoder {
+    /// Does not wait for the end.
+    pub fn kill(&mut self) {
+        let _ = self.0.kill();
+    }
+
+    pub fn is_gone(&mut self) -> bool {
+        !matches!(self.0.try_wait(), Ok(None))
+    }
+}
+
+/// Real video files only. A play list could tell ffmpeg to read other files or even a website.
+const VIDEO_KINDS: &str = "mov,matroska,webm,avi,mpeg,mpegts,mpegvideo,ogg,flv,asf,m4v,h264,hevc";
+
+/// Small pictures of a video, one after the other until the end. Only reads the file.
+pub(crate) fn decode_video(path: &Path, side: u32, per_second: u32) -> Result<(Decoder, ChildStdout), CoreError> {
+    if !path.is_absolute() || !crate::film::is_video(path) {
+        return Err(CoreError::NoPreview("not a video"));
+    }
+    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+        return Err(CoreError::NoPreview("not a normal file"));
+    }
+    // file: in front, else a name with a colon in it is read as a protocol
+    let mut source = std::ffi::OsString::from("file:");
+    source.push(path);
+    let mut child = Command::new("ffmpeg")
+        .args(["-nostdin", "-loglevel", "quiet", "-threads", "2"])
+        // room for 8K. A strange file may not take all the memory
+        .args(["-max_alloc", "268435456", "-max_pixels", "36000000"])
+        .args(["-protocol_whitelist", "file", "-format_whitelist", VIDEO_KINDS, "-i"])
+        .arg(source)
+        .args(["-map", "0:v:0", "-an", "-sn", "-dn", "-threads", "1", "-filter_threads", "1", "-vf"])
+        .arg(format!("fps={per_second},scale={side}:{side}:force_original_aspect_ratio=decrease"))
+        .args(["-pix_fmt", "rgba", "-c:v", "pam", "-f", "image2pipe", "pipe:1"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| CoreError::NoPreview("a moving picture needs ffmpeg, and your system does not have it"))?;
+    match child.stdout.take() {
+        Some(pictures) => Ok((Decoder(child), pictures)),
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(CoreError::NoPreview("ffmpeg gives no pictures"))
+        }
     }
 }
 

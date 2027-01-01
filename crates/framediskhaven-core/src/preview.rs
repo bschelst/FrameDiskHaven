@@ -79,7 +79,11 @@ pub fn view(path: &Path, start: u64) -> Result<Page, CoreError> {
 }
 
 fn is_image(path: &Path) -> bool {
-    let name = path.file_name().map(std::os::unix::ffi::OsStrExt::as_bytes).unwrap_or_default();
+    is_picture(path.file_name().map(std::os::unix::ffi::OsStrExt::as_bytes).unwrap_or_default())
+}
+
+/// Does this name look like a picture that we can try to show?
+pub fn is_picture(name: &[u8]) -> bool {
     FileClass::of_name(name) == FileClass::Image && !name.to_ascii_lowercase().ends_with(b".svg")
 }
 

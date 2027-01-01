@@ -8,6 +8,7 @@ signal struck(place: Vector3)
 const TOP := PirateShip.FLAG_AT + Vector3(0.0, 1.5, 0.0)
 const FIRST_WAIT := Vector2(45.0, 90.0)
 const WAIT := Vector2(120.0, 300.0)
+const STORM_WAIT := Vector2(25.0, 70.0)
 ## So long it waits until you look at the ship, else you miss nearly all of them.
 const PATIENCE := 60.0
 # first a weak thread comes down, then the big flash, and one softer flash after it.
@@ -23,6 +24,8 @@ var enabled := true:
 		if value and not enabled:
 			_wait = maxf(_wait, 5.0)
 		enabled = value
+## How bad the weather is, 0 to 1. With a storm it comes more often.
+var storm := 0.0
 ## How much light there is now, 0 is a normal night.
 var flash := 0.0
 var _dice := RandomNumberGenerator.new()
@@ -81,7 +84,8 @@ func calm() -> void:
 	_age = -1.0
 	flash = 0.0
 	if _wait <= 0.0:
-		_wait = _dice.randf_range(WAIT.x, WAIT.y)
+		var wait := WAIT.lerp(STORM_WAIT, storm)
+		_wait = _dice.randf_range(wait.x, wait.y)
 	for part: Node3D in [_bolt, _hit, _sparks]:
 		part.visible = false
 	_origin = TOP + Vector3(_dice.randf_range(8.0, 20.0) * (1.0 if _dice.randf() < 0.5 else -1.0), _dice.randf_range(40.0, 48.0), _dice.randf_range(-8.0, 8.0))

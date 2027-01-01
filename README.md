@@ -1,6 +1,15 @@
 <!-- Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven -->
 # FrameDiskHaven
 
+[![Download](https://img.shields.io/github/v/release/bschelst/FrameDiskHaven?label=download&color=ffb02e)](https://github.com/bschelst/FrameDiskHaven/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/bschelst/FrameDiskHaven/total?color=ffb02e)](https://github.com/bschelst/FrameDiskHaven/releases)
+[![Build](https://github.com/bschelst/FrameDiskHaven/actions/workflows/release.yml/badge.svg)](https://github.com/bschelst/FrameDiskHaven/actions/workflows/release.yml)
+[![Written in Rust and GDScript](https://img.shields.io/badge/language-Rust%20%2B%20GDScript-555?logo=rust)](https://github.com/bschelst/FrameDiskHaven/tree/main/crates)
+[![Godot 4.8](https://img.shields.io/badge/Godot-4.8-555?logo=godotengine&logoColor=white)](https://github.com/bschelst/FrameDiskHaven/tree/main/godot)
+[![OpenXR](https://img.shields.io/badge/VR-OpenXR-555)](https://www.khronos.org/openxr/)
+[![Steam Frame and Linux](https://img.shields.io/badge/runs%20on-Steam%20Frame%20%7C%20Linux-555?logo=steam)](https://github.com/bschelst/FrameDiskHaven#install-on-the-steam-frame)
+[![MIT license](https://img.shields.io/github/license/bschelst/FrameDiskHaven?color=555)](https://github.com/bschelst/FrameDiskHaven/blob/main/LICENSE)
+
 Fly through your disk in VR. Every folder is a floating disc, every file is a tower on it. The higher the tower, the bigger the file. Made for the Steam Frame, and it also works on a normal screen with mouse and keyboard.
 
 This is a small app I created just to remind me of the 3D file system browser in Jurassic Park, now on this great Steam Frame device :) The one in the film was a real program, FSN (File System Navigator) from Silicon Graphics.

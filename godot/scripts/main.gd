@@ -76,20 +76,19 @@ func _ready() -> void:
 	_connect_all()
 	_apply_settings()
 	_scan(true)
-	_start_dev_tool("shot", "res://scripts/dev_shots.gd")
-	_start_dev_tool("selftest", "res://scripts/dev_test.gd")
-	_start_dev_tool("triptest", "res://scripts/dev_test_trips.gd")
-	_start_dev_tool("trashtest", "res://scripts/dev_test_trash.gd")
+	_start_dev_tools()
 
 
 ## Pictures and self test. These scripts are not in the exported app.
-func _start_dev_tool(option: String, script: String) -> void:
-	if not _args.has(option) or not ResourceLoader.exists(script):
-		return
-	var tool: Node = (load(script) as GDScript).new()
-	tool.set("main", self)
-	tool.set("folder", _args[option])
-	add_child(tool)
+func _start_dev_tools() -> void:
+	var tools := { "shot": "shots", "selftest": "test", "triptest": "test_trips", "trashtest": "test_trash", "padtest": "test_pad" }
+	for option: String in tools:
+		var script: String = "res://scripts/dev_%s.gd" % tools[option]
+		if _args.has(option) and ResourceLoader.exists(script):
+			var tool: Node = (load(script) as GDScript).new()
+			tool.set("main", self)
+			tool.set("folder", _args[option])
+			add_child(tool)
 
 
 ## Everything after `--` on the command line: --desktop, --path=/some/folder, --shot=/folder.
@@ -131,7 +130,7 @@ func _make_trips() -> void:
 	add_child(dive)
 	dive.setup(camera)
 	_pointer.others = [gallery, deep]
-	inside.changed.connect(_on_inside)
+	inside.changed.connect(func(_now: bool) -> void: _make_room())
 	dive.changed.connect(_on_dive)
 	projector.problem.connect(info_view.tell)
 	overboard.asks.connect(_on_overboard)
@@ -207,16 +206,15 @@ func _start_desktop() -> void:
 	desktop_rig.world = world
 	add_child(desktop_rig)
 	_pointer = desktop_rig.pointer
-	desktop_rig.camera.add_child(wrist)
+	var rig := desktop_rig
+	rig.camera.add_child(wrist)
 	wrist.scale = Vector3.ONE * 1.6
-	desktop_rig.go_up.connect(_go_up)
-	desktop_rig.go_back.connect(_go_back)
-	desktop_rig.go_start.connect(_go_start)
-	desktop_rig.toggle_wall.connect(_toggle_wall)
-	desktop_rig.reset_view.connect(_reset_view)
-	desktop_rig.typed.connect(_on_typed)
-	desktop_rig.step_in.connect(_toggle_inside)
-	desktop_rig.dive.connect(_toggle_dive)
+	var ways := {
+		rig.go_up: _go_up, rig.go_back: _go_back, rig.go_start: _go_start, rig.cancel: _cancel,
+		rig.toggle_wall: _toggle_wall, rig.reset_view: _reset_view, rig.typed: _on_typed, rig.step_in: _toggle_inside,
+		rig.dive: _toggle_dive, rig.pictures: _toggle_pictures, rig.bookmark: _toggle_bookmark }
+	for way: Signal in ways:
+		way.connect(ways[way])
 
 
 func _connect_all() -> void:
@@ -504,6 +502,20 @@ func _go_up() -> void:
 	_enter(haven.parent_of(city.focus))
 
 
+## One button on a controller to get out of anything.
+func _cancel() -> void:
+	if viewer.visible:
+		_close_viewer()
+	elif info.visible:
+		_close_info()
+	elif inside.active:
+		_toggle_inside()
+	elif dive.active:
+		_toggle_dive()
+	else:
+		_go_up()
+
+
 ## The folder where the scan started, that is always the first one.
 func _go_start() -> void:
 	if haven.has_tree():
@@ -554,6 +566,8 @@ func _on_selected(hit: Dictionary) -> void:
 	else:
 		sounds.play(&"select", hit.point)
 		_select(hit.id)
+		if hit.has("picture"): # you want to see it big, the card comes when you close it
+			_view_file(_selected_path)
 
 
 func _select(id: int) -> void:
@@ -580,7 +594,7 @@ func _view_file(path: PackedByteArray) -> void:
 	ahead = Vector3(ahead.x, 0.0, ahead.z).normalized()
 	if ahead == Vector3.ZERO:
 		ahead = Vector3.FORWARD
-	if not _keeps_place(viewer):
+	if not viewer.keeps_place():
 		viewer.look_at_from_position(eye.global_position + ahead * 1.6, eye.global_position, Vector3.UP, true)
 	viewer_view.show_file(path, haven.info(haven.find(path)).get("name", ""))
 	info.set_open(false)
@@ -597,20 +611,8 @@ func _close_viewer() -> void:
 		_close_info()
 
 
-## A panel that you put somewhere yourself goes back there, as long as you can see that place from here.
-func _keeps_place(panel: Panel3D) -> bool:
-	if not panel.moved:
-		return false
-	var eye := get_viewport().get_camera_3d()
-	var way := panel.kept.origin - eye.global_position
-	if way.length() > Panel3D.FURTHEST + 0.5 or way.normalized().dot(-eye.global_basis.z) < 0.4:
-		return false
-	panel.global_transform = panel.kept
-	return true
-
-
 func _place_info(anchor: Vector3) -> void:
-	if _keeps_place(info):
+	if info.keeps_place():
 		return
 	var eye := get_viewport().get_camera_3d().global_position
 	# always at arm's length and a bit to the right, so the tower stays in view
@@ -736,10 +738,6 @@ func _end_trips() -> void:
 	inside.step_out(false)
 
 
-func _on_inside(_now: bool) -> void:
-	_make_room()
-
-
 func _on_dive(under: bool) -> void:
 	_deck.visible = not under
 	if under:
@@ -783,6 +781,8 @@ func _watch_trips() -> void:
 
 
 func _toggle_bookmark() -> void:
+	if _focus_path.is_empty():
+		return
 	settings.toggle_bookmark(_focus_path)
 	wrist_view.show_folder(haven.info(city.focus), settings.bookmarks.has(_focus_path), city.focus == 0)
 	wrist.redraw()

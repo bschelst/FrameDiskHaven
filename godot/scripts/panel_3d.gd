@@ -67,6 +67,18 @@ func _process(_delta: float) -> void:
 	kept = global_transform
 
 
+## A panel that you put somewhere yourself goes back there, as long as you can see that place from here.
+func keeps_place() -> bool:
+	if not moved:
+		return false
+	var eye := get_viewport().get_camera_3d()
+	var way := kept.origin - eye.global_position
+	if way.length() > FURTHEST + 0.5 or way.normalized().dot(-eye.global_basis.z) < 0.4:
+		return false
+	global_transform = kept
+	return true
+
+
 func is_bar(pixel: Vector2) -> bool:
 	if not movable or pixel.y > BAR:
 		return false

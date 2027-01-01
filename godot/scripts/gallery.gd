@@ -189,7 +189,7 @@ func pick(origin: Vector3, direction: Vector3) -> Dictionary:
 		var spot := from + along * reach
 		if reach < nearest and absf(spot.x) < photo.size.x * 0.5 and absf(spot.y) < photo.size.y * 0.5:
 			nearest = reach
-			best = { "id": photo.id, "is_dir": false, "point": origin + direction * reach, "distance": reach }
+			best = { "id": photo.id, "is_dir": false, "picture": true, "point": origin + direction * reach, "distance": reach }
 	return best
 
 

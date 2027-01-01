@@ -1,7 +1,7 @@
 # Schelstraete Bart - bart@schelstraete.org - https://github.com/bschelst/FrameDiskHaven
 class_name DesktopRig
 extends Node3D
-## Mouse and keyboard, for a normal screen. Uses the same world, panels and pointer as VR.
+## Mouse, keyboard and a normal controller, for a flat screen. Uses the same world, panels and pointer as VR.
 
 signal go_up
 signal go_back
@@ -10,20 +10,26 @@ signal toggle_wall
 signal reset_view
 signal step_in
 signal dive
+## Close what is open, and with nothing open go one folder up.
+signal cancel
+signal bookmark
+signal pictures
 signal typed(event: InputEventKey)
 
 const SPEED := 2.4
+const PITCH := -0.20
 
 var world: Node3D
 var pointer := Pointer.new()
 var camera := Camera3D.new()
+var pad := Pad.new()
 var typing := false
 var most_scale := XrRig.MAX_SCALE
 var faster := 1.0
 var may_stretch := true
 
 var _yaw := 0.0
-var _pitch := -0.20
+var _pitch := PITCH
 var _looking := false
 var _last_ratio := 0.0
 
@@ -38,6 +44,8 @@ func _ready() -> void:
 	camera.rotation = Vector3(_pitch, _yaw, 0.0)
 	camera.add_child(pointer)
 	pointer.show_line = false
+	pad.rig = self
+	add_child(pad)
 
 
 func look(pitch: float, yaw: float) -> void:
@@ -46,13 +54,27 @@ func look(pitch: float, yaw: float) -> void:
 	camera.rotation = Vector3(_pitch, _yaw, 0.0)
 
 
+## Right and down are positive, like a mouse.
+func turn(way: Vector2) -> void:
+	look(clampf(_pitch - way.y, -1.5, 1.5), _yaw - way.x)
+
+
 func update(delta: float) -> void:
 	if not typing:
-		_fly(delta)
+		_fly_with_keys(delta)
+	pad.update(delta)
+	aim()
+	pointer.update()
+
+
+## At the mouse, or with a controller at the middle of the screen.
+func aim() -> void:
+	if pad.in_use:
+		pointer.global_basis = camera.global_basis
+		return
 	var along := camera.project_ray_normal(get_viewport().get_mouse_position())
 	if absf(along.dot(Vector3.UP)) < 0.999:
 		pointer.global_basis = Basis.looking_at(along)
-	pointer.update()
 
 
 ## Puts a panel in the bottom right corner of the window, whatever its shape is.
@@ -67,23 +89,30 @@ func dock(panel: Panel3D) -> void:
 	panel.position = Vector3(half * ratio - size.x - 0.03, -half + size.y + 0.03, -1.0)
 
 
-func _fly(delta: float) -> void:
-	var ahead := Input.get_axis(&"ui_down", &"ui_up") + float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
-	var side := Input.get_axis(&"ui_left", &"ui_right") + float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
-	var lift := float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
-	if ahead == 0.0 and side == 0.0 and lift == 0.0:
+## The arrows are asked as keys: the ui_ actions listen to a controller too, and that one has its own way.
+func _fly_with_keys(delta: float) -> void:
+	var ahead := _keys(KEY_W, KEY_UP) - _keys(KEY_S, KEY_DOWN)
+	var side := _keys(KEY_D, KEY_RIGHT) - _keys(KEY_A, KEY_LEFT)
+	var lift := _keys(KEY_E, KEY_E) - _keys(KEY_Q, KEY_Q)
+	fly(side, ahead, lift, Input.is_key_pressed(KEY_SHIFT), delta)
+
+
+func _keys(one: Key, other: Key) -> float:
+	return float(Input.is_physical_key_pressed(one) or Input.is_physical_key_pressed(other))
+
+
+func fly(side: float, ahead: float, lift: float, fast: bool, delta: float) -> void:
+	if side == 0.0 and ahead == 0.0 and lift == 0.0:
 		return
-	var fast := 3.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0
 	var way := camera.global_basis * Vector3(side, 0.0, -ahead) + Vector3.UP * lift
-	world.global_position -= way.limit_length(1.0) * SPEED * faster * fast * delta
+	world.global_position -= way.limit_length(1.0) * SPEED * faster * (3.0 if fast else 1.0) * delta
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_on_mouse(event as InputEventMouseButton)
 	elif event is InputEventMouseMotion and _looking:
-		var move := (event as InputEventMouseMotion).relative * 0.0035
-		look(clampf(_pitch - move.y, -1.5, 1.5), _yaw - move.x)
+		turn((event as InputEventMouseMotion).relative * 0.0035)
 	elif event is InputEventKey and (event as InputEventKey).pressed:
 		_on_key(event as InputEventKey)
 
@@ -100,10 +129,10 @@ func _on_mouse(event: InputEventMouseButton) -> void:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 			var up := event.button_index == MOUSE_BUTTON_WHEEL_UP
 			if event.pressed and not pointer.wheel(up):
-				_zoom(1.1 if up else 1.0 / 1.1)
+				zoom(1.1 if up else 1.0 / 1.1)
 
 
-func _zoom(factor: float) -> void:
+func zoom(factor: float) -> void:
 	if not may_stretch:
 		return
 	var size := world.scale.x

@@ -10,11 +10,13 @@
 [![Steam Frame and Linux](https://img.shields.io/badge/runs%20on-Steam%20Frame%20%7C%20Linux-555?logo=steam)](https://github.com/bschelst/FrameDiskHaven#install-on-the-steam-frame)
 [![MIT license](https://img.shields.io/github/license/bschelst/FrameDiskHaven?color=555)](https://github.com/bschelst/FrameDiskHaven/blob/main/LICENSE)
 
-Fly through your disk in VR. Every folder is a floating disc, every file is a block on it. The higher the block, the bigger the file. Made for the Steam Frame, and it also works on a normal screen with mouse and keyboard or a controller, so on a Steam Deck too.
+Fly through your disk in VR. Every folder is a floating disc, every file is a block on it. The higher the block, the bigger the file.
+
+**VR on the Steam Frame is the main focus of this app.** It also works great on a Steam Deck or a Steam Machine, on a normal screen with a controller or mouse and keyboard, but that is not the primary focus.
 
 **Controls:** [VR controllers](#with-the-steam-vr-controllers), [controller or Steam Deck](#with-a-controller), [mouse and keyboard](#with-mouse-and-keyboard)
 
-> **Note:** the download is still version 0.1.1. Step inside, Dive, Pictures, the weather, the trash, Sharpness and the normal controller are newer. They come in the next release, or [build it](#build-it) yourself.
+> **Note:** the download is still version 0.1.1. Step inside, Dive, Pictures, the weather, the trash, Sharpness, the normal controller and resizing panels are newer. They come in the next release, or [build it](#build-it) yourself.
 
 This is a small app I created just to remind me of the 3D file system browser in Jurassic Park, now on this great Steam Frame device :) The one in the film was a real program, FSN (File System Navigator) from Silicon Graphics.
 
@@ -106,10 +108,10 @@ With a mouse, or for a block that is too far away, the card has the button "Move
 
 | Button | Left hand | Right hand |
 |---|---|---|
-| **Stick** | Move | Turn in steps, go up and down, scroll the panel you point at |
+| **Stick** | Move | Turn in steps, go up and down, scroll the panel you point at, or change the size of the panel you hold |
 | **Trigger** | Open the block you touch | Choose, enter a folder, press a button |
-| **Grip** | In the air: pull the world. On a block: open it. On a card: move it | The same |
-| **Both grips** | Scale and turn the world | The same |
+| **Grip** | In the air: pull the world. On a block: open it. On a card or the big wall: move it | The same |
+| **Both grips** | Scale and turn the world. On a card or the big wall: make it bigger or smaller | The same |
 | **A** | | Parent folder |
 | **B** | | Big wall on or off |
 | **Menu** | | Big wall on or off |
@@ -122,8 +124,11 @@ With your hands:
 - Push a finger on a block to open it, push the lid to close it
 - Hold grip or trigger on what floats above an open block to take it, let go while you throw
 - Point at the card with the details and hold the right grip to move it, or take it with any hand that touches it. The next card comes at the same place, unless you could not see it there. Reset the view to forget that place
+- The big wall moves the same way. To change the size of a card or the wall, hold it with one hand, take the grip of the other hand too, and pull your hands apart or together. Or hold it and push the right stick up or down
 
 The small panel on your left hand has buttons for start folder, parent folder, back, wall, bookmark, reset view, Step inside, Dive and Pictures. On a normal screen it is in the bottom right corner. On controllers without a D-pad, X resets the view.
+
+Every big panel has a **-** and a **+** in its upper right corner to make it smaller or bigger. They work with every controller and with the mouse. The app remembers the size of the wall and the cards, also after a reset of the view.
 
 ### With a controller
 
@@ -136,13 +141,13 @@ This is for a normal screen. The photo shows the Steam Controller from 2026, and
 | **Left stick** | Move. Press it once to go faster, until you let go of the stick |
 | **Right stick** | Turn and aim. Press it to choose, the same as A |
 | **Right trackpad** | Aim with your thumb, press it to choose, the same as A. Only on a Steam Deck or Steam Controller, with the standard layout of Steam |
-| **R2** / **L2** | Zoom in / zoom out. On a panel: scroll |
+| **R2** / **L2** | Zoom in / zoom out. On a panel: scroll. While you drag a panel: make it bigger or smaller |
 | **R1** / **L1** | Go up / go down |
-| **A** | Choose. Hold it on the upper edge of a card to drag that card |
+| **A** | Choose. Hold it on the upper edge of a card or the big wall to drag it |
 | **B** | Close the card or the picture, step out, or come up. With nothing open: parent folder |
 | **X** | Big wall on or off |
 | **Y** | Step inside or out, under water: to the trash |
-| **D-pad** | Up: dive or come up. Down: start folder. Left: back. Right: pictures on or off. On a panel, up and down scroll |
+| **D-pad** | Up: dive or come up. Down: start folder. Left: back. Right: pictures on or off. On a panel, up and down do the same as R2 and L2 |
 | **View** | Reset the view |
 | **Menu** | Show this list in the app. Press View there to quit |
 
@@ -150,9 +155,9 @@ This is for a normal screen. The photo shows the Steam Controller from 2026, and
 
 | Key | What it does |
 |---|---|
-| **Click** | Choose. Drag a card at its upper edge to move it |
+| **Click** | Choose. Drag a card or the big wall at its upper edge to move it |
 | **Right mouse button** | Hold it to look around |
-| **Wheel** | Zoom. On a panel: scroll |
+| **Wheel** | Zoom. On a panel: scroll. While you drag a panel: make it bigger or smaller |
 | **W A S D** or arrows | Move. **Shift** goes faster |
 | **Q** / **E** | Go down / go up |
 | **Backspace** / **B** | Parent folder / back |
@@ -161,7 +166,7 @@ This is for a normal screen. The photo shows the Steam Controller from 2026, and
 | **F** / **V** | Step inside or out (under water: to the trash) / dive or come up |
 | **R** | Reset the view |
 | **F11** | Full screen on or off |
-| **Escape** | Quit. In search: clear the text |
+| **Escape** | Close the card or the picture, step out, or come up. With nothing of that open: quit. In search: clear the text |
 
 ### Settings
 
@@ -208,6 +213,12 @@ Download the `x86_64` AppImage, make it executable and start it. On a Steam Deck
 - Files with more than one name (hard links) can be counted a bit wrong after a live update. A new scan makes it exact again.
 - The app does not need root. Do not run it as root.
 - The list of file names from the last scan is saved in `~/.cache/framediskhaven`, only readable for you. Delete that folder if you do not want it.
+
+### Log files
+
+The app writes down what you do and what goes wrong: folders and cards you open, files you start or move to the trash, settings, errors. The newest file is `~/.local/share/framediskhaven/logs/framediskhaven.log`. There are never more than 5 files of 5 MB, the oldest one goes away first.
+
+The log stays on your computer, only your own user can read it. There are names of your files in it, so look at it first before you send it to somebody.
 
 ## Build it
 

@@ -4,7 +4,7 @@ resolver = "2"
 members = ["crates/framediskhaven-core", "crates/framediskhaven-layout", "crates/framediskhaven-cli", "crates/framediskhaven-godot"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.94"
 license = "MIT"

@@ -136,14 +136,14 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "framediskhaven-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "framediskhaven-core",
 ]
 
 [[package]]
 name = "framediskhaven-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crc32fast",
  "crossbeam-channel",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "framediskhaven-godot"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crossbeam-channel",
  "framediskhaven-core",
@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "framediskhaven-layout"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "futures-core"

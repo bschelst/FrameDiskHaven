@@ -35,7 +35,15 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            Which file do you need?
+
+            - Steam Frame: the AppImage with `aarch64` in the name
+            - PC with Linux: the AppImage with `x86_64` in the name
+            - The `tar.gz` files have the same app as a normal folder
+
+            The [README](https://github.com/bschelst/FrameDiskHaven#install-on-the-steam-frame) tells how to install it.
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "FrameDiskHaven ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md \
+            --title "FrameDiskHaven ${GITHUB_REF_NAME#v}" --notes "$NOTES" \
             dist/*.AppImage dist/*.AppImage.sha256 dist/*.tar.gz dist/*.tar.gz.sha256

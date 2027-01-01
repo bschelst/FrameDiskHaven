@@ -70,16 +70,16 @@ On a screen:
 
 ## Install on the Steam Frame
 
-The app runs in VR at 72 frames per second on a Steam Frame with SteamOS 0.5.12.
+Version 0.1.0 ran in VR at 72 frames per second on a Steam Frame with SteamOS 0.5.12. With a low battery we saw 36.
 
-Download `FrameDiskHaven-0.1.0-aarch64.AppImage` from the [releases page](https://github.com/bschelst/FrameDiskHaven/releases).
+Download `FrameDiskHaven-0.1.1-aarch64.AppImage` from the [releases page](https://github.com/bschelst/FrameDiskHaven/releases).
 
 1. Put the file in your home folder on the headset, for example with `scp`, or download it in the browser of desktop mode.
 2. Open a terminal on the headset, or log in with SSH, and run:
 
 ```sh
-chmod +x ~/FrameDiskHaven-0.1.0-aarch64.AppImage
-steamos-add-to-steam ~/FrameDiskHaven-0.1.0-aarch64.AppImage
+chmod +x ~/FrameDiskHaven-0.1.1-aarch64.AppImage
+steamos-add-to-steam ~/FrameDiskHaven-0.1.1-aarch64.AppImage
 ```
 
 3. Open the properties of the shortcut in Steam and turn on the VR option. The icon and the covers for the library are in the folder [`assets`](assets) of this repository, not in the package. You can pick them as custom artwork: `library-capsule.png` (cover), `library-header.png` (wide cover), `library-hero.png` (background), `logo.png` and `icon-256.png`.
@@ -88,7 +88,7 @@ steamos-add-to-steam ~/FrameDiskHaven-0.1.0-aarch64.AppImage
 
 1. On the headset, turn on Developer Mode in Settings > System.
 2. On your PC, start the SteamOS Devkit Client and pair it with the headset.
-3. Unpack `FrameDiskHaven-0.1.0-linux-arm64.tar.gz`.
+3. Unpack `FrameDiskHaven-0.1.1-linux-arm64.tar.gz`.
 4. Choose Title Upload with that folder as Local Folder, `FrameDiskHaven` as Start Command, and `Steam Linux Runtime 3.0 ARM64 (Sniper)` as Runtime.
 
 If the app does not start and the log says something about `GLIBC_2.34`, the runtime is too old for the Godot engine. Pick a newer Steam Linux Runtime for ARM64 in the list, or none.

@@ -442,6 +442,9 @@ func _test_open_blocks() -> void:
 	rig._on_release("grip_click", rig.left)
 	_check("a hand that sinks still opens it", opened.size() == 2)
 	await _test_push(rig, id)
+	TestSize.run(main, rig, _check)
+	TestSize.journal(_check)
+	TestSize.arrive(main, id, _check)
 	rig.queue_free()
 
 	main._select(id)
@@ -575,13 +578,21 @@ func _test_move_card() -> void:
 	main._close_info()
 	line.update()
 	_check("a card that closes is not held any more", not line.is_holding() and card._holder == null)
-	_check("the big wall does not move", not main.wall.take(stick))
 	stick.queue_free()
 	main._close_info()
 
 
 ## Towers between you and the card: another side, or else in front of them.
 func _test_card_in_sight() -> void:
+	var line: Pointer = main._pointer
+	main.wall.visible = true
+	main.info.visible = true
+	main.info.look_at_from_position(main.wall.global_position - main.wall.global_basis.z * 0.3, main.wall.global_position + main.wall.global_basis.z * 2.0, Vector3.UP, true)
+	line.look_at_from_position(main.wall.global_position + main.wall.global_basis.z * 2.0, main.wall.global_position)
+	line.update()
+	_check("a click is for the panel that you see on top", line.panel_ahead() == main.info)
+	line.transform = Transform3D.IDENTITY
+	main.info.visible = false
 	var card: Panel3D = main.info
 	var eye := get_viewport().get_camera_3d().global_position
 	card.moved = false
@@ -595,7 +606,7 @@ func _test_card_in_sight() -> void:
 	CardPlace.put(card, anchor, around)
 	_check("towers everywhere: then in front of them", card.global_position.distance_to(eye) < 0.7 and card.scale.x < 0.7 and card.scale.x >= CardPlace.SMALLEST)
 	card.visible = true
-	_check("in your hand it has its own size again", card.take(main) and is_equal_approx(card.scale.x, 1.0))
+	_check("in your hand it has its own size again", card.take(main) and is_equal_approx(card.scale.x, card.grow))
 	card.put_down(main)
 	card.visible = false
 	card.moved = true
@@ -695,6 +706,14 @@ func _test_push(rig: XrRig, id: int) -> void:
 
 
 func _test_settings() -> void:
+	var odd := ConfigFile.new()
+	odd.set_value("panels", "wall", "big")
+	odd.set_value("panels", "card", INF)
+	odd.set_value("panels", "viewer", 900)
+	odd.save(Settings.FILE)
+	var made := Settings.new()
+	made.load_file()
+	_check("strange sizes do no harm", not made.panel_sizes.has("wall") and not made.panel_sizes.has("card") and made.panel_sizes.viewer == Panel3D.MOST)
 	var file := FileAccess.open(Settings.FILE, FileAccess.WRITE)
 	file.store_string("[bookmarks\npaths = [\"2f")
 	file.close()

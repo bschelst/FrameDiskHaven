@@ -70,7 +70,7 @@ func _make_sheet() -> void:
 func _rows(sony: bool) -> Array[PackedStringArray]:
 	return [
 		PackedStringArray(["Left stick", "Move"]),
-		PackedStringArray(["Cross" if sony else "A", "Choose, hold to drag a card"]),
+		PackedStringArray(["Cross" if sony else "A", "Choose, - and + change a panel"]),
 		PackedStringArray(["Press left stick", "Faster"]),
 		PackedStringArray(["Circle" if sony else "B", "Close card, or parent folder"]),
 		PackedStringArray(["Right stick", "Turn and aim"]),
@@ -81,7 +81,7 @@ func _rows(sony: bool) -> Array[PackedStringArray]:
 		PackedStringArray(["D-pad up", "Dive or come up"]),
 		PackedStringArray(["R1, L1", "Up, down"]),
 		PackedStringArray(["D-pad down", "Start folder"]),
-		PackedStringArray(["R2, L2 on a panel", "Scroll, D-pad works too"]),
+		PackedStringArray(["R2, L2 on a panel", "Scroll"]),
 		PackedStringArray(["D-pad left", "Back"]),
 		PackedStringArray(["View", "Reset the view"]),
 		PackedStringArray(["D-pad right", "Pictures on or off"]),

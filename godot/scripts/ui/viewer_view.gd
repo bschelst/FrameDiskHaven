@@ -38,6 +38,7 @@ func _ready() -> void:
 	var close := UiKit.button("Close", 28, func() -> void: closed.emit())
 	close.name = "Close"
 	close.custom_minimum_size.x = 150.0
+	top.add_child(UiKit.sizer())
 	top.add_child(close)
 	body.add_child(top)
 	_text.add_theme_font_override("font", MONO)
@@ -48,6 +49,7 @@ func _ready() -> void:
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.add_child(_text)
+	UiKit.thick_bars(_scroll)
 	body.add_child(_scroll)
 	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -73,6 +75,7 @@ func _make_footer() -> Control:
 
 func show_file(file: PackedByteArray, title: String) -> void:
 	path = file
+	Journal.note("view: %s" % Journal.name_of(path))
 	_title.text = title
 	_starts = [0]
 	_next = -1

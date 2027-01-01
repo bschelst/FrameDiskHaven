@@ -56,6 +56,7 @@ var _wall_waits := false
 
 
 func _ready() -> void:
+	Journal.start()
 	if haven == null:
 		push_error("The native library is missing. Build it with scripts/build.sh.")
 		get_tree().quit(1)
@@ -75,6 +76,7 @@ func _ready() -> void:
 	_make_trips()
 	_connect_all()
 	_apply_settings()
+	Journal.watch(self)
 	_scan(true)
 	_start_dev_tools()
 
@@ -108,7 +110,6 @@ func _make_surroundings() -> void:
 ## Everything that takes you somewhere else, or brings something to you.
 func _make_trips() -> void:
 	var rig: Node3D = xr_rig if xr_rig else desktop_rig
-	var camera: Camera3D = xr_rig.camera if xr_rig else desktop_rig.camera
 	for helper: Node in [gallery, projector, deep, overboard]:
 		helper.set("haven", haven)
 		add_child(helper)
@@ -128,7 +129,7 @@ func _make_trips() -> void:
 	dive.deep = deep
 	dive.rig = rig
 	add_child(dive)
-	dive.setup(camera)
+	dive.setup(rig.get("camera") as Camera3D)
 	_pointer.others = [gallery, deep]
 	inside.changed.connect(func(_now: bool) -> void: _make_room())
 	dive.changed.connect(_on_dive)
@@ -145,22 +146,22 @@ func _make_panels() -> void:
 	info_view.haven = haven
 	wall.setup(wall_view, Vector2i(1000, 900), 1.45)
 	viewer_view.haven = haven
-	info.setup(info_view, Vector2i(820, 1200), 0.82, 12)
+	info.setup(info_view, Vector2i(820, 1000), 0.82, 12)
 	viewer.setup(viewer_view, Vector2i(1280, 1000), 1.5, 14)
-	info.movable = true
-	viewer.movable = true
 	wrist.setup(wrist_view, Vector2i(620, 540), 0.22, 20)
 	add_child(wall)
 	add_child(info)
 	add_child(viewer)
+	settings.let_move(wall, "wall")
+	settings.let_move(info, "card")
+	settings.let_move(viewer, "viewer")
 	info.visible = false
 	viewer.visible = false
 	_place_wall()
 
 
 func _place_wall() -> void:
-	wall.position = Vector3(-1.12, 1.70, -1.92)
-	wall.look_at_from_position(wall.position, Vector3(0.0, 1.6, 0.0), Vector3.UP, true)
+	CardPlace.home_of_wall(wall)
 
 
 func _start_xr() -> bool:
@@ -192,9 +193,9 @@ func _start_xr() -> bool:
 	_xr.connect(&"session_stopping", _on_session_end)
 	_xr.connect(&"pose_recentered", _reset_view)
 	xr_rig.go_up.connect(_go_up)
-	xr_rig.toggle_wall.connect(_toggle_wall)
+	xr_rig.toggle_wall.connect(_press_wall)
 	xr_rig.reset_view.connect(_reset_view)
-	xr_rig.touched.connect(_on_touched)
+	xr_rig.touched.connect(_on_hovered.bind(true))
 	city.entered.connect(func(_id: int) -> void: xr_rig.forget())
 	xr_rig.opened.connect(_on_selected)
 	xr_rig.closed_by_hand.connect(_close_info)
@@ -209,10 +210,11 @@ func _start_desktop() -> void:
 	_pointer = desktop_rig.pointer
 	var rig := desktop_rig
 	rig.camera.add_child(wrist)
-	wrist.scale = Vector3.ONE * 1.6
+	wrist.scale = Vector3.ONE * 1.9
+	[wrist, viewer, info, wall].map(func(panel: Panel3D) -> void: panel.stay_in_front())
 	var ways := {
-		rig.go_up: _go_up, rig.go_back: _go_back, rig.go_start: _go_start, rig.cancel: _cancel,
-		rig.toggle_wall: _toggle_wall, rig.reset_view: _reset_view, rig.typed: _on_typed, rig.step_in: _toggle_inside,
+		rig.go_up: _go_up, rig.go_back: _go_back, rig.go_start: _go_start, rig.cancel: _cancel, rig.escape: _escape,
+		rig.toggle_wall: _press_wall, rig.reset_view: _reset_view, rig.typed: _on_typed, rig.step_in: _toggle_inside,
 		rig.dive: _toggle_dive, rig.pictures: _toggle_pictures, rig.bookmark: _toggle_bookmark }
 	for way: Signal in ways:
 		way.connect(ways[way])
@@ -231,13 +233,12 @@ func _connect_all() -> void:
 	haven.space_ready.connect(_on_space)
 	haven.search_ready.connect(func(_i: PackedInt64Array) -> void: wall.redraw())
 	haven.preview_ready.connect(func(id: int, _t: String, picture: Image, _e: String) -> void:
-		if id == info_view.id:
-			info.redraw()
-			if not projector.is_playing():
-				city.show_picture(id, picture)
+		if id == info_view.id and not projector.is_playing():
+			city.show_picture(id, picture)
 		gallery.take(id, picture))
 	haven.details_ready.connect(func(_i: int, _l: PackedStringArray, _v: PackedStringArray, _a: bool, _b: bool, _c: bool) -> void: info.redraw())
 	info_view.changed.connect(info.redraw)
+	info_view.fits.connect(info.fit)
 	info_view.enter_folder.connect(_enter)
 	info_view.view_file.connect(_view_file)
 	info_view.go_there.connect(_go_to)
@@ -254,7 +255,7 @@ func _connect_all() -> void:
 	wrist_view.go_up.connect(_go_up)
 	wrist_view.go_back.connect(_go_back)
 	wrist_view.go_start.connect(_go_start)
-	wrist_view.toggle_wall.connect(_toggle_wall)
+	wrist_view.toggle_wall.connect(_press_wall)
 	wrist_view.reset_view.connect(_reset_view)
 	wrist_view.bookmark.connect(_toggle_bookmark)
 	wrist_view.step_in.connect(_toggle_inside)
@@ -280,7 +281,7 @@ func _process(delta: float) -> void:
 	if xr_rig:
 		xr_rig.update(delta, city.is_entering() or inside.is_moving() or dive.is_moving())
 	elif desktop_rig:
-		desktop_rig.typing = wall.visible and wall_view.tab == WallView.Tab.SEARCH
+		desktop_rig.typing = wall.visible and wall_view.tab == WallView.Tab.SEARCH and not (info.visible or viewer.visible)
 		desktop_rig.update(delta)
 		desktop_rig.dock(wrist)
 
@@ -415,7 +416,7 @@ func _on_tree(finished: bool, live: bool) -> void:
 	city.forget_ids()
 	wall_view.forget_ids()
 	deep.forget_ids()
-	var id: int = _nearest(_focus_path)
+	var id: int = city.nearest_folder(_focus_path)
 	_show(id, city.focus < 0, live)
 	var selected: int = haven.find(_selected_path) if not _selected_path.is_empty() else -1
 	if selected >= 0 and info.visible:
@@ -456,17 +457,6 @@ func _show_space() -> void:
 	harbour.storm_goal = Weather.storm_of(_space_total, _space_free) if settings.weather and settings.moving_lights else 0.0
 	wrist_view.set_space(Weather.line(_space_total, _space_free, haven.size_text(_space_free), settings.weather and settings.moving_lights))
 	wrist.redraw()
-
-
-## The folder itself, or the first one above it that still exists.
-func _nearest(path: PackedByteArray) -> int:
-	var at := path
-	while at.size() > 1:
-		var id: int = haven.find(at)
-		if id >= 0:
-			return id if haven.info(id).is_dir else haven.parent_of(id)
-		at = at.slice(0, maxi(0, at.rfind(0x2F)))
-	return 0
 
 
 func _show(id: int, animate: bool, live: bool = false) -> void:
@@ -516,6 +506,13 @@ func _cancel() -> void:
 		_go_up()
 
 
+func _escape() -> void:
+	if viewer.visible or info.visible or inside.active or dive.active:
+		_cancel()
+	else:
+		get_tree().quit()
+
+
 ## The folder where the scan started, that is always the first one.
 func _go_start() -> void:
 	if haven.has_tree():
@@ -524,7 +521,7 @@ func _go_start() -> void:
 
 func _go_back() -> void:
 	if not _back.is_empty():
-		_enter(_nearest(_back.pop_back()), false)
+		_enter(city.nearest_folder(_back.pop_back()), false)
 
 
 ## From a ranking: enter the folder, or enter the folder of the file and select it.
@@ -541,21 +538,15 @@ func _go_to(id: int) -> void:
 		_select(id)
 
 
-func _on_hovered(hit: Dictionary) -> void:
+## With a finger on a block the rig gives the buzz itself, in the right hand.
+func _on_hovered(hit: Dictionary, finger: bool = false) -> void:
 	city.hover(hit)
 	gallery.hover(hit.get("id", -1))
 	deep.hover(hit.get("id", -1))
 	if not hit.is_empty():
 		sounds.play(&"point", hit.point)
-		if xr_rig:
+		if xr_rig and not finger:
 			xr_rig.buzz(0.15)
-
-
-## A finger on a block. The rig gives the buzz itself, in the right hand.
-func _on_touched(hit: Dictionary) -> void:
-	city.hover(hit)
-	if not hit.is_empty():
-		sounds.play(&"point", hit.point)
 
 
 func _on_selected(hit: Dictionary) -> void:
@@ -571,6 +562,7 @@ func _on_selected(hit: Dictionary) -> void:
 
 
 func _select(id: int) -> void:
+	viewer.set_open(false)
 	overboard.drop()
 	var thrown := deep.net.item_of(id)
 	_selected_path = haven.path_of(id) if thrown.is_empty() else PackedByteArray()
@@ -593,13 +585,7 @@ func _select(id: int) -> void:
 
 
 func _view_file(path: PackedByteArray) -> void:
-	var eye := get_viewport().get_camera_3d()
-	var ahead := -eye.global_basis.z
-	ahead = Vector3(ahead.x, 0.0, ahead.z).normalized()
-	if ahead == Vector3.ZERO:
-		ahead = Vector3.FORWARD
-	if not viewer.keeps_place():
-		viewer.look_at_from_position(eye.global_position + ahead * 1.6, eye.global_position, Vector3.UP, true)
+	CardPlace.open_ahead(viewer, 1.6)
 	viewer_view.show_file(path, haven.info(haven.find(path)).get("name", ""))
 	info.set_open(false)
 	viewer.set_open(true)
@@ -617,6 +603,12 @@ func _close_viewer() -> void:
 
 func _place_info(anchor: Vector3) -> void:
 	CardPlace.put(info, anchor, deep.pick if dive.active else city.pick)
+	city.after_entry(_place_again)
+
+
+func _place_again() -> void:
+	if info.visible and city.is_selected(info_view.id):
+		_place_info(city.anchor_of(info_view.id))
 
 
 func _close_info() -> void:
@@ -671,7 +663,16 @@ func _toggle_wall() -> void:
 	wall.set_open(wall_view.open)
 
 
+## When you ask for it yourself it comes to where you look.
+func _press_wall() -> void:
+	_toggle_wall()
+	if wall_view.open:
+		CardPlace.bring(wall, 2.2)
+
+
 func _reset_view() -> void:
+	if desktop_rig:
+		desktop_rig.look(DesktopRig.PITCH, 0.0)
 	info.moved = false
 	viewer.moved = false
 	if dive.active:
@@ -682,8 +683,7 @@ func _reset_view() -> void:
 	inside.forget()
 	world.transform = Transform3D(Basis.IDENTITY, WORLD_HOME)
 	_place_wall()
-	if info.visible and city.is_selected(info_view.id):
-		_place_info(city.anchor_of(info_view.id))
+	_place_again()
 
 
 func _on_ranking(kind: int, ids: PackedInt64Array) -> void:

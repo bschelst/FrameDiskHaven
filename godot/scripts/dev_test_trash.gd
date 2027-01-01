@@ -287,6 +287,23 @@ func _test_net() -> void:
 	main._select(TrashNet.FIRST_ID)
 	_check("its card only has one button", main.info.visible and view.in_trash and view._back.visible and not view._trash.visible and not view._there.visible and not view._open.visible)
 	_check("nothing else can be put back", not main.haven.put_back_kept(_raw("docs/notes.txt")))
+	await get_tree().process_frame
+	var button := view._back.get_global_rect()
+	_check("the card is as high as what is on it", main.info.pixels.y < 600 and is_equal_approx(main.info.size_m.y / main.info.size_m.x, main.info.pixels.y / 820.0))
+	_check("the button is at the lower right", button.end.x > 820 - 50 and button.end.y > main.info.pixels.y - 40 and button.end.y < main.info.pixels.y)
+	var many := PackedStringArray()
+	for n in 17:
+		many.append("x".repeat(90))
+	var was: Array[Node] = view._rows.get_children()
+	var texts: Array = was.map(func(one: Label) -> String: return one.text)
+	view._fill(many, many)
+	await get_tree().create_timer(0.1).timeout
+	button = view._back.get_global_rect()
+	_check("too much on it: bars, and not bigger than it may be", main.info.pixels.y == main.info.most_pixels.y and view._scroll.get_h_scroll_bar().visible)
+	_check("the button stays in sight then", button.end.x < 820 and button.end.y < main.info.pixels.y)
+	view._fill(PackedStringArray([texts[0]]), PackedStringArray([texts[1]]))
+	await get_tree().create_timer(0.1).timeout
+	_check("and small again", main.info.pixels.y < 600 and not view._scroll.get_h_scroll_bar().visible and not view._scroll.get_v_scroll_bar().visible)
 	view._put_back()
 	_check("it goes back", await _until(func() -> bool: return _is_there("docs/other one.bin") and not _is_in_trash("other one.bin")))
 	_check("and out of the net", await _until(func() -> bool: return net.kept.all(func(one: TrashNet.Kept) -> bool: return one.item.name != "other one.bin")))

@@ -57,6 +57,7 @@ func _ready() -> void:
 	var sheet := UiKit.sheet(34)
 	sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(sheet)
+	add_child(UiKit.handle())
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 12)
 	sheet.add_child(body)
@@ -95,6 +96,8 @@ func _make_header() -> Control:
 	_scope.custom_minimum_size.x = 270.0
 	_scope.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_scope)
+	row.add_theme_constant_override("separation", 18)
+	row.add_child(UiKit.sizer())
 	return row
 
 
@@ -259,7 +262,10 @@ func _on_ranking(kind: int, ids: PackedInt64Array) -> void:
 
 func _on_search(ids: PackedInt64Array) -> void:
 	if tab == Tab.SEARCH:
-		_show_ids(ids, "No file or folder has a name like this." if query != "" else "Point at the keys, or type on a keyboard.")
+		var nothing := "Point at the keys, or type on a keyboard."
+		if query != "":
+			nothing = "No file or folder has a name like this." if whole_disk or focus == 0 else "Not in this folder. Try Scope: whole scan."
+		_show_ids(ids, nothing)
 
 
 func _show_ids(ids: PackedInt64Array, nothing: String) -> void:

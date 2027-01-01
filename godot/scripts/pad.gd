@@ -126,12 +126,16 @@ func update(delta: float) -> void:
 
 func _zoom_or_scroll(delta: float) -> void:
 	var amount := _trigger(JOY_AXIS_TRIGGER_RIGHT) - _trigger(JOY_AXIS_TRIGGER_LEFT)
-	if not rig.pointer.on_panel():
+	var held := rig.pointer.held()
+	if held == null and not rig.pointer.on_panel():
 		_since_scroll = SCROLL_SECONDS
 		if amount != 0.0:
 			rig.zoom(pow(ZOOM, amount * delta))
 		return
 	amount += float(_is_down(JOY_BUTTON_DPAD_UP)) - float(_is_down(JOY_BUTTON_DPAD_DOWN))
+	if held:
+		held.resize(pow(Panel3D.PER_SECOND, clampf(amount, -1.0, 1.0) * delta))
+		return
 	if amount == 0.0:
 		_since_scroll = SCROLL_SECONDS
 		return
@@ -176,7 +180,6 @@ func _on_button(event: InputEventJoypadButton) -> void:
 		JOY_BUTTON_Y:
 			rig.step_in.emit()
 		JOY_BUTTON_BACK:
-			rig.look(DesktopRig.PITCH, 0.0)
 			rig.reset_view.emit()
 		JOY_BUTTON_START:
 			help.set_open(true)
@@ -186,9 +189,9 @@ func _on_button(event: InputEventJoypadButton) -> void:
 			rig.go_back.emit()
 		JOY_BUTTON_DPAD_RIGHT:
 			rig.pictures.emit()
-		JOY_BUTTON_DPAD_UP when not rig.pointer.on_panel():
+		JOY_BUTTON_DPAD_UP when not (rig.pointer.on_panel() or rig.pointer.is_holding()):
 			rig.dive.emit()
-		JOY_BUTTON_DPAD_DOWN when not rig.pointer.on_panel():
+		JOY_BUTTON_DPAD_DOWN when not (rig.pointer.on_panel() or rig.pointer.is_holding()):
 			rig.go_start.emit()
 
 

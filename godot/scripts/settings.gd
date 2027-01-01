@@ -5,6 +5,8 @@ extends RefCounted
 
 const FILE := "user://settings.cfg"
 const MAX_BOOKMARKS := 40
+## The panels that you can make bigger and smaller.
+const PANELS: Array[String] = ["wall", "card", "viewer"]
 ## So many lines high the world is drawn on a flat screen, never more than the screen has.
 const SHARPNESS: Array[int] = [800, 1080, 1440, 2160]
 
@@ -23,6 +25,7 @@ var dark_hands := false
 var vibration := true
 var sharpness := 2160
 var bookmarks: Array[PackedByteArray] = []
+var panel_sizes := {}
 
 
 func load_file() -> void:
@@ -52,6 +55,10 @@ func load_file() -> void:
 	vibration = _flag(file, "view", "vibration", vibration)
 	var lines: Variant = file.get_value("view", "sharpness", sharpness)
 	sharpness = lines if lines is int and SHARPNESS.has(lines) else 2160
+	for name in PANELS:
+		var grow: Variant = file.get_value("panels", name, 1.0)
+		if (grow is float or grow is int) and is_finite(grow):
+			panel_sizes[name] = clampf(grow, Panel3D.LEAST, Panel3D.MOST)
 	var list: Variant = file.get_value("bookmarks", "paths", [])
 	if list is Array:
 		for item: Variant in (list as Array).slice(0, MAX_BOOKMARKS):
@@ -75,10 +82,31 @@ func save_file() -> void:
 	file.set_value("view", "dark_hands", dark_hands)
 	file.set_value("view", "vibration", vibration)
 	file.set_value("view", "sharpness", sharpness)
+	for name: String in panel_sizes:
+		file.set_value("panels", name, panel_sizes[name])
 	file.set_value("bookmarks", "paths", bookmarks.map(func(b: PackedByteArray) -> String: return b.hex_encode()))
 	var problem := file.save(FILE)
 	if problem != OK:
 		push_warning("settings not saved: %s" % error_string(problem))
+
+
+## You can move this panel, and it keeps the size that you give it.
+func let_move(panel: Panel3D, name: String) -> void:
+	panel.movable = true
+	panel.listen_to_sizer()
+	panel.grow = panel_sizes.get(name, 1.0)
+	panel.sharpen()
+	panel.resized.connect(func() -> void:
+		panel_sizes[name] = panel.grow
+		save_file())
+
+
+## For the log.
+func as_text() -> String:
+	var out := PackedStringArray()
+	for name: String in ["root_path", "cross_mounts", "threads", "battery_saver", "smooth_flight", "vignette", "sound", "moving_lights", "lightning", "weather", "gallery", "dark_hands", "vibration", "sharpness"]:
+		out.append("%s=%s" % [name, get(name)])
+	return ", ".join(out)
 
 
 ## Raw path bytes. Gives true when it is a bookmark now.

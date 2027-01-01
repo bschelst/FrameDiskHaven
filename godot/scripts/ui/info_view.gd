@@ -7,11 +7,15 @@ signal view_file(path: PackedByteArray)
 signal enter_folder(id: int)
 signal go_there(id: int)
 signal changed
+## So high, in pixels, the card has to be to show everything.
+signal fits(height: int)
 signal closed
 ## The answer on "to the trash?" when it is no, or when it is not possible.
 signal trash_refused
 
 const MAX_ROWS := 17
+## Longer lines of a text make no sense on a card, "View" shows all.
+const LONGEST_LINE := 160
 
 enum Ask { NOTHING, OPEN, RUN, TRASH }
 
@@ -25,6 +29,9 @@ var _note: Label
 var _picture := TextureRect.new()
 var _text: Label
 var _rows := GridContainer.new()
+var _sheet: PanelContainer
+var _scroll := ScrollContainer.new()
+var _inside := VBoxContainer.new()
 var _buttons := HBoxContainer.new()
 var _view: Button
 var _open: Button
@@ -56,6 +63,7 @@ func _ready() -> void:
 	var sheet := UiKit.sheet(30)
 	sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(sheet)
+	_sheet = sheet
 	add_child(UiKit.handle())
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 8)
@@ -73,6 +81,7 @@ func _ready() -> void:
 	var close := UiKit.button("Close", 28, func() -> void: closed.emit())
 	close.name = "Close"
 	close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(UiKit.sizer())
 	head.add_child(close)
 	body.add_child(head)
 	var big := HBoxContainer.new()
@@ -88,15 +97,22 @@ func _ready() -> void:
 	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_picture.custom_minimum_size.y = 200.0
-	body.add_child(_picture)
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UiKit.thick_bars(_scroll)
+	_inside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inside.add_theme_constant_override("separation", 8)
+	_scroll.add_child(_inside)
+	body.add_child(_scroll)
+	_inside.add_child(_picture)
 	_rows.columns = 2
-	_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_rows.add_theme_constant_override("h_separation", 18)
 	_rows.add_theme_constant_override("v_separation", 3)
-	body.add_child(_rows)
+	_inside.add_child(_rows)
 	_text = UiKit.text("", 25, Palette.DIM)
 	_text.max_lines_visible = 6
-	body.add_child(_text)
+	_text.clip_text = false
+	_text.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	_inside.add_child(_text)
 	body.add_child(_buttons)
 	_trash = UiKit.button("Move to trash", 26, ask_trash)
 	_back = UiKit.button("Put it back", 30, _put_back)
@@ -104,17 +120,24 @@ func _ready() -> void:
 		made.size_flags_horizontal = Control.SIZE_SHRINK_END
 		made.visible = false
 		body.add_child(made)
-	# high on the card, on a flat screen the lower edge can be out of sight
-	body.move_child(_back, _note.get_index() + 1)
-	_back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_make_buttons()
 	_make_question(body)
+	sheet.minimum_size_changed.connect(_measure)
+	_inside.minimum_size_changed.connect(_measure)
 	haven.preview_ready.connect(_on_preview)
 	haven.details_ready.connect(_on_details)
 	haven.launch_failed.connect(_on_launch_failed)
 	haven.trash_ready.connect(_on_trash_ready)
 	haven.trashed.connect(_on_trashed)
 	haven.returned.connect(_on_returned)
+
+
+func _measure() -> void:
+	var inside := _inside.get_combined_minimum_size()
+	var high := _sheet.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y + inside.y
+	if inside.x > _scroll.size.x:
+		high += _scroll.get_h_scroll_bar().get_combined_minimum_size().y
+	fits.emit(ceili(high) + 2)
 
 
 func _make_buttons() -> void:
@@ -168,12 +191,15 @@ func show_item(item: int) -> void:
 	_name.text = info.name
 	_size.text = info.size_text
 	_mark.color = (Palette.BRAND if info.is_dir else Palette.class_colour(info["class"]))
+	Journal.note("card of %s" % info.path)
 	_remark = _notes(info)
 	_say(_remark)
 	_picture.visible = false
 	_text.visible = false
 	_trash.visible = _may_ask(info)
 	_show_question(false)
+	_scroll.scroll_vertical = 0
+	_scroll.scroll_horizontal = 0
 	_fill([], [])
 	_enter.visible = info.is_dir
 	_there.visible = far_from_home
@@ -194,6 +220,7 @@ func show_kept(item: Dictionary) -> void:
 	id = -1
 	path = item.path
 	_kept = item.file
+	Journal.note("card of %s in the trash" % item.name)
 	_name.text = item.name
 	_size.text = item.size_text if item.complete else "at least " + item.size_text
 	_mark.color = Palette.ACCENT
@@ -239,10 +266,10 @@ func _fill(labels: PackedStringArray, values: PackedStringArray) -> void:
 		label.custom_minimum_size.x = 195.0
 		var value := UiKit.text(values[n], 27, Palette.TEXT)
 		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		value.clip_text = false
+		value.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		if labels[n] in ["Location", "Downloaded from", "Points to"]:
 			value.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
-			value.max_lines_visible = 2
-			value.clip_text = false
 		_rows.add_child(label)
 		_rows.add_child(value)
 
@@ -270,12 +297,16 @@ func _on_preview(item: int, text: String, picture: Image, _problem: String) -> v
 	_text.visible = text != ""
 	if picture != null:
 		_picture.texture = ImageTexture.create_from_image(picture)
-	_text.text = text.left(1200)
+	var lines := PackedStringArray()
+	for line in text.left(1200).split("\n"):
+		lines.append(line if line.length() <= LONGEST_LINE else line.left(LONGEST_LINE) + "...")
+	_text.text = "\n".join(lines)
+	changed.emit()
 
 
 func _show_question(yes: bool) -> void:
 	_ask.visible = yes
-	_buttons.visible = not yes
+	_buttons.visible = not yes and not in_trash
 	_trash.visible = not yes and not in_trash and _may_ask(haven.info(id))
 	changed.emit()
 
@@ -364,6 +395,7 @@ func ask_trash() -> void:
 		_asking = Ask.NOTHING
 	stop_asking()
 	_may_go = false
+	Journal.note("asked if it can go to the trash: %s" % Journal.name_of(path))
 	_ask_about(Ask.TRASH)
 	haven.ask_trash(path)
 
@@ -437,6 +469,7 @@ func renew(item: int) -> void:
 
 func _open_file(confirmed: bool) -> void:
 	var problem: String = haven.open_file(path, confirmed)
+	Journal.note("open with app: %s%s" % [Journal.name_of(path), Journal._why(problem)])
 	if problem != "":
 		haven.ask_details(id)
 	_say("Asked your system to open it" if problem == "" else problem)
@@ -459,4 +492,5 @@ func _on_launch_failed(which: PackedByteArray, problem: String) -> void:
 
 func _run_file() -> void:
 	var problem: String = haven.run_file(path)
+	Journal.note("run: %s%s" % [Journal.name_of(path), Journal._why(problem)])
 	_say("Started" if problem == "" else problem)

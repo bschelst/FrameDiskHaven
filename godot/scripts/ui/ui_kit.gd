@@ -72,9 +72,30 @@ static func button(content: String, font_size: int, action: Callable) -> Button:
 	made.add_theme_stylebox_override("hover", flat(Palette.ACCENT, Palette.ACCENT))
 	made.add_theme_stylebox_override("pressed", flat(Palette.BRAND, Palette.BRAND))
 	made.add_theme_stylebox_override("hover_pressed", flat(Palette.ACCENT, Palette.ACCENT))
-	made.pressed.connect(action)
+	if action.is_valid():
+		made.pressed.connect(action)
 	return made
 
+
+
+## Scroll bars that you can also take with a laser or a cross.
+static func thick_bars(scroll: ScrollContainer) -> void:
+	scroll.get_v_scroll_bar().custom_minimum_size.x = 18.0
+	scroll.get_h_scroll_bar().custom_minimum_size.y = 18.0
+
+
+## Two buttons to make a panel smaller and bigger. The panel itself listens to them.
+static func sizer() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = "Sizer"
+	row.add_theme_constant_override("separation", 6)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for title: String in ["-", "+"]:
+		var made := button(title, 28, Callable())
+		made.name = "Smaller" if title == "-" else "Bigger"
+		made.custom_minimum_size.x = 59.0
+		row.add_child(made)
+	return row
 
 
 ## The little bar in the upper edge that says: you can move this.

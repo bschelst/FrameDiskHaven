@@ -81,7 +81,8 @@ func update() -> void:
 	var found := {}
 	for panel in panels:
 		var hit := panel.hit(origin, along)
-		if not hit.is_empty() and (found.is_empty() or hit.distance < found.distance):
+		# the one that you see on top, not the nearest
+		if not hit.is_empty() and (best == null or panel.layer > best.layer):
 			best = panel
 			found = hit
 	if best != _panel:
@@ -126,7 +127,11 @@ func cancel() -> void:
 	_seen_from = Transform3D()
 
 
+## Scrolls the panel, or makes it bigger and smaller while you hold it.
 func wheel(up: bool) -> bool:
+	if is_holding():
+		_held.resize(1.1 if up else 1.0 / 1.1)
+		return true
 	if _panel == null:
 		return false
 	var button := MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
@@ -146,6 +151,11 @@ func panel_ahead() -> Panel3D:
 
 func is_holding() -> bool:
 	return _held != null
+
+
+## The panel that hangs on the line now, or null.
+func held() -> Panel3D:
+	return _held
 
 
 func _put_down() -> void:

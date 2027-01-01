@@ -41,8 +41,26 @@ func _run() -> void:
 	main.wall.redraw()
 	await _wait(30)
 	await _shot("04-search")
+	main.wall_view.open_tab(6)
+	main.wall.grow = 1.6
+	main.wall.sharpen()
+	await _wait(20)
+	await _shot("19-wall-big")
+	main.wall.grow = 1.0
+	main.wall.sharpen()
 	main.wall_view.open_tab(1)
 	await _wait(20)
+	# a file from the wall: the card comes while the folder still flies in
+	var big: PackedInt64Array = main.haven.subfolders(0, 1)
+	var files: PackedInt64Array = main.haven.tower_ids(big[0]) if not big.is_empty() else PackedInt64Array()
+	if not files.is_empty():
+		main._go_to(files[0])
+		rig.look(-0.35, -0.2)
+		await _wait(60)
+		await _shot("20-from-the-wall")
+		main._close_info()
+		main._go_start()
+		await _wait(60)
 	main._toggle_wall()
 	rig.look(-0.35, 0.0)
 	await _shot("05-city-no-wall")

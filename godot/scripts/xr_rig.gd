@@ -72,6 +72,8 @@ var _press := {}
 var _shut_at := -REST_MS
 var _carry: Dictionary[XRController3D, Panel3D] = {}
 var _carry_by_line := {}
+## The second hand on a panel that you hold: hand, and how far apart the hands were.
+var _widen := {}
 var _throw := {}
 var _clicks := 0
 var _since_wheel := 0.0
@@ -148,6 +150,7 @@ func let_go() -> void:
 	_stop_push()
 	_was_away.clear()
 	_press.clear()
+	_widen = {}
 	_put_card(left)
 	_put_card(right)
 	_last_left = left.global_position
@@ -270,8 +273,10 @@ func _stop_push() -> void:
 
 func _update_touch(delta: float, entering: bool) -> void:
 	for hand: XRController3D in _carry.keys():
-		if not hand.get_is_active():
+		# closed while you hold it, then there is nothing in this hand any more
+		if not hand.get_is_active() or not _carry[hand].is_held_by(pointer if _carry_by_line.get(hand, false) else hand):
 			_put_card(hand)
+	_update_widen()
 	if not _throw.is_empty() and not (_throw.hand.get_is_active() and overboard.is_held()):
 		_drop_thing()
 	_update_push(entering or _grab[&"left"] or _grab[&"right"] or not _throw.is_empty())
@@ -331,6 +336,11 @@ func _feel_press(hand: XRController3D, hit: Dictionary, before: int, delta: floa
 
 ## Grip on a card moves it: with the line of the right hand, or with a hand that is on the card.
 func _take_card(hand: XRController3D) -> bool:
+	if _take_side(hand):
+		return true
+	# the other hand has the world already, so this is for the world too
+	if _grab.values().has(true):
+		return false
 	var ahead := pointer.panel_ahead() if hand == right else null
 	_carry_by_line[hand] = ahead != null and ahead.take(pointer)
 	if _carry_by_line[hand]:
@@ -346,7 +356,37 @@ func _take_card(hand: XRController3D) -> bool:
 	return true
 
 
+func _held_panel() -> Panel3D:
+	for panel: Panel3D in _carry.values():
+		return panel
+	return pointer.held()
+
+
+## One hand holds a panel: then grip of the other hand pulls it bigger.
+func _take_side(hand: XRController3D) -> bool:
+	if not hand.get_is_active() or _held_panel() == null or _carry.has(hand) or (hand == right and pointer.is_holding()):
+		return false
+	_widen = { "hand": hand, "apart": left.global_position.distance_to(right.global_position) }
+	buzz(0.3, hand)
+	return true
+
+
+func _update_widen() -> void:
+	if _widen.is_empty():
+		return
+	var panel := _held_panel()
+	if panel == null or not (left.get_is_active() and right.get_is_active()):
+		_widen = {}
+		return
+	var apart := left.global_position.distance_to(right.global_position)
+	if apart > 0.05 and _widen.apart > 0.05:
+		panel.resize(apart / _widen.apart)
+	_widen.apart = apart
+
+
 func _put_card(hand: XRController3D) -> void:
+	if _widen.get("hand") == hand:
+		_widen = {}
 	if _carry.has(hand):
 		_carry[hand].put_down(pointer if _carry_by_line.get(hand, false) else hand)
 		_carry.erase(hand)
@@ -500,7 +540,13 @@ func _stretch(l: Vector3, r: Vector3) -> void:
 func _update_sticks(delta: float) -> bool:
 	var walk := _dead_zone(left.get_vector2(&"primary"))
 	var look := _dead_zone(right.get_vector2(&"primary"))
-	if pointer.on_panel():
+	var held := _held_panel()
+	if held:
+		if absf(look.y) > maxf(absf(look.x), 0.4):
+			held.resize(pow(Panel3D.PER_SECOND, look.y * delta))
+			look.x = 0.0
+		look.y = 0.0
+	elif pointer.on_panel():
 		if absf(look.y) > 0.4:
 			_since_wheel += delta
 			if _since_wheel > 0.12:

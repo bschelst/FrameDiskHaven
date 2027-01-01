@@ -159,6 +159,7 @@ func _test_buttons() -> void:
 	_check("X switches the wall", main.wall_view.open != open)
 	await _tap(JOY_BUTTON_X)
 	_check("and back", main.wall_view.open == open)
+	main._place_wall()
 	var pictures: bool = main.settings.gallery
 	await _tap(JOY_BUTTON_DPAD_RIGHT)
 	_check("D-pad right switches the pictures", main.settings.gallery != pictures)
@@ -201,7 +202,48 @@ func _test_panel() -> void:
 	await _aim_at(wall.global_transform * Vector3(at.x * wall.size_m.x, -at.y * wall.size_m.y, 0.0))
 	await _tap(JOY_BUTTON_A)
 	_check("A presses a button on it", main.wall_view.tab == WallView.Tab.FILES)
+	await _test_size(wall)
 	await _test_trackpad()
+
+
+## A on the upper edge holds the wall, then R2 and L2 change how big it is.
+func _test_size(wall: Panel3D) -> void:
+	_check("its top is free to take, a button there is not", wall.is_bar(Vector2(300, 40)) and not wall.is_bar(main.wall_view._scope.get_global_rect().get_center()))
+	await _aim_at(wall.global_transform * Vector3(-0.2 * wall.size_m.x, 0.46 * wall.size_m.y, 0.0))
+	await _button(JOY_BUTTON_A, true)
+	_check("A holds the wall", main._pointer.held() == wall)
+	var world: float = main.world.scale.x
+	await _axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _until(func() -> bool: return wall.grow > 1.2)
+	await _axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	var big := wall.grow
+	_check("R2 makes it bigger, not the world", big > 1.2 and main.world.scale.x == world)
+	await _axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	await _until(func() -> bool: return wall.grow < 0.8)
+	await _axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	_check("L2 makes it smaller", wall.grow < 0.8)
+	await _tap(JOY_BUTTON_DPAD_UP)
+	_check("D-pad up does not dive then", not main.dive.active and not main.dive.is_moving())
+	var small := wall.grow
+	main._pointer.wheel(true)
+	_check("the wheel does it too", is_equal_approx(wall.grow, small * 1.1))
+	await _button(JOY_BUTTON_A, false)
+	_check("and A lets go", main._pointer.held() == null)
+	await _tap(JOY_BUTTON_BACK)
+	_check("reset the view keeps the size", wall.grow < 1.0 and is_equal_approx(wall.scale.x, wall.grow))
+	wall.grow = 1.0
+	wall.sharpen()
+	for name: String in ["Bigger", "Smaller"]:
+		var button := main.wall_view.find_child(name, true, false) as Button
+		var at := button.get_global_rect().get_center() / Vector2(wall.pixels) - Vector2(0.5, 0.5)
+		await _aim_at(wall.global_transform * Vector3(at.x * wall.size_m.x, -at.y * wall.size_m.y, 0.0))
+		var before := wall.grow
+		await _tap(JOY_BUTTON_A)
+		await _tap(JOY_BUTTON_A)
+		var wanted := before * pow(Panel3D.STEP, 2.0 if name == "Bigger" else -2.0)
+		_check("A twice on %s, without aiming again" % name, is_equal_approx(wall.grow, wanted) and main._pointer.panel_ahead() == wall)
+	_check("and the place is the same again", is_equal_approx(wall.grow, 1.0))
+	main._place_wall()
 
 
 ## Steam gives a press on the right trackpad as the right stick.

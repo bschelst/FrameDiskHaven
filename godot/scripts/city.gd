@@ -136,6 +136,12 @@ func is_entering() -> bool:
 	return _motion != null and _motion.is_running()
 
 
+## Calls it once when the folder stands still. Not when it does that already.
+func after_entry(what: Callable) -> void:
+	if is_entering() and not _motion.finished.is_connected(what):
+		_motion.finished.connect(what, CONNECT_ONE_SHOT)
+
+
 func _play_entry(from: Dictionary) -> void:
 	# grows out of the disc you picked
 	position = from.get("at", Vector3.ZERO)
@@ -630,6 +636,17 @@ func pick(origin: Vector3, direction: Vector3) -> Dictionary:
 	best.point = global_transform * (from + along * nearest)
 	best.distance = origin.distance_to(best.point)
 	return best
+
+
+## The folder itself, or the first one above it that still exists.
+func nearest_folder(path: PackedByteArray) -> int:
+	var at := path
+	while at.size() > 1:
+		var id: int = haven.find(at)
+		if id >= 0:
+			return id if haven.info(id).is_dir else haven.parent_of(id)
+		at = at.slice(0, maxi(0, at.rfind(0x2F)))
+	return 0
 
 
 func _near_line(from: Vector3, along: Vector3, centre: Vector3, reach: float) -> bool:

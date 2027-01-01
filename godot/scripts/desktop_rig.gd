@@ -12,6 +12,8 @@ signal step_in
 signal dive
 ## Close what is open, and with nothing open go one folder up.
 signal cancel
+## The same, but with nothing open it quits.
+signal escape
 signal bookmark
 signal pictures
 signal typed(event: InputEventKey)
@@ -210,4 +212,4 @@ func _on_key(event: InputEventKey) -> void:
 			KEY_V:
 				dive.emit()
 			KEY_ESCAPE:
-				get_tree().quit()
+				escape.emit()

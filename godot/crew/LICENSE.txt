@@ -1,0 +1,36 @@
+The seven pirates and what they hold.
+
+The bodies were made with MakeHuman/MPFB (http://www.makehumancommunity.org). The hats, bandanas,
+sashes, belts, sabres, hooks, eye patches, the wheel, the mop, the spyglass, the bottle and the rope
+are our own work and have the MIT license of this project.
+
+We changed all parts below: other colours, dirt and tears, new folds, less points, and one picture
+per man.
+
+CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+- MakeHuman base body, rig, eyes, eyebrows, skins (middle aged and old caucasian male, young african
+  male, middle aged asian male) and the hair long01, braid01 and ponytail01: MakeHuman team
+- Skin with tattoos: ken1138
+- Skin of an african man of middle age: Mindfront
+- Short messy hair: cortu
+- Male boots: culturalibre
+- Viking beard and moustache: Rehman Polanski
+
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+- Lace up blouse, medieval boots, riding boots: punkduck
+- Long cardigan with open front: Mindfront (Sweden)
+- Long hair: 04saken (the pack with this hair is CC0, the file itself says CC BY 4.0)
+
+CC BY 3.0, https://creativecommons.org/licenses/by/3.0/
+- Sleeveless shirt: punkduck
+
+CC BY, the files do not name a version
+- Male trouser, boho top, untucked shirt: Elvaerwyn
+
+All of these came from the asset packs on
+https://static.makehumancommunity.org/assets/assetpacks.html
+
+The movements
+The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with
+funding from NSF EIA-0196217. We used the BVH conversion by Bruce Hahne, and changed the movements:
+on other bodies, with other hands, and shorter.

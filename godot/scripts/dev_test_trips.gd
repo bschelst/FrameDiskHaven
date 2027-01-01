@@ -300,6 +300,7 @@ func _test_dive() -> void:
 	var at := deep.anchor_of(_id("docs/old.iso"))
 	var hit := deep.pick(_eye(), (at - _eye()).normalized())
 	_check("you can point at a wreck", hit.get("id", -1) == _id("docs/old.iso"))
+	await _test_names(deep)
 	main._on_selected(hit)
 	_check("a wreck shows its card", main.info.visible and main.info_view._there.visible)
 	var ship: Node3D = deep.wrecks[0].node
@@ -352,7 +353,10 @@ func _test_chests(deep: Deep) -> void:
 	_check("it closes when you swim away", await _until(func() -> bool: return near.part == 0.0))
 	deep.position = Vector3.ZERO
 	deep.moves = false
-	_check("without moving things every chest just stands open", reef.chests.all(func(chest: Reef.Chest) -> bool: return chest.part == 1.0) and not deep.is_processing())
+	_check("without moving things every chest just stands open", reef.chests.all(func(chest: Reef.Chest) -> bool: return chest.part == 1.0))
+	var stood := deep._clock
+	deep._process(0.1)
+	_check("the sea stands still then, and the names still find their place", deep._clock == stood and deep.is_processing())
 	deep.moves = true
 
 
@@ -404,3 +408,60 @@ func _test_switch_trips() -> void:
 	main._toggle_dive()
 	await _until(func() -> bool: return not main.dive.is_moving())
 	_check("and back where it began", main.world.global_transform.is_equal_approx(home) and main.wall_view.open)
+
+
+## Two ships that are behind each other: one name, until you point at the other.
+func _test_names(deep: Deep) -> void:
+	var one: Deep.Wreck = deep.wrecks[0]
+	var two := Deep.Wreck.new()
+	two.box = one.box
+	two.label = one.label.duplicate()
+	two.node.transform = one.node.transform.translated(Vector3(0.4, 0.0, -6.0))
+	deep.add_child(two.node)
+	deep.add_child(two.label)
+	WreckNames.hang(two)
+	var ship := one.node.global_transform * one.box
+	var name_at := one.label.global_position
+	_check("the name hangs right above its ship", absf(name_at.x - ship.get_center().x) < 0.1 and absf(name_at.z - ship.get_center().z) < 0.1 and name_at.y - ship.end.y < 0.4 and name_at.y > ship.end.y)
+	var both: Array[Deep.Wreck] = [one, two]
+	var eye := name_at + Vector3(0.0, 0.5, 8.0)
+	WreckNames.arrange(both, deep.net._sign, eye, func(_w: Deep.Wreck) -> bool: return false)
+	_check("names never run through each other", one.label.visible and not two.label.visible)
+	WreckNames.arrange(both, deep.net._sign, eye, func(w: Deep.Wreck) -> bool: return w == two)
+	_check("the ship that you point at has its name", two.label.visible and not one.label.visible)
+	two.node.position = one.node.position + Vector3(16.0, 0.0, 0.0)
+	WreckNames.hang(two)
+	var nothing := Label3D.new()
+	deep.add_child(nothing)
+	WreckNames.arrange(both, nothing, name_at + Vector3(8.0, 0.5, 14.0), func(_w: Deep.Wreck) -> bool: return false)
+	nothing.free()
+	_check("next to each other you see both", one.label.visible and two.label.visible)
+	var close := Vector3(ship.end.x + 1.0, ship.position.y + 0.5, ship.get_center().z)
+	WreckNames.arrange(both, deep.net._sign, close, func(w: Deep.Wreck) -> bool: return w == one)
+	var steep := one.label.global_position - close
+	_check("close to a ship its name does not go out of sight", atan2(steep.y, Vector2(steep.x, steep.z).length()) < 0.31)
+	two.node.free()
+	two.label.free()
+	await _test_city_names()
+
+
+func _test_city_names() -> void:
+	var room := NameRoom.new()
+	add_child(room)
+	var eye := get_viewport().get_camera_3d().global_position
+	for n in 3:
+		var label := Label3D.new()
+		label.text = "some long name"
+		room.add_child(label)
+		label.global_position = eye + Vector3(0.05 * n if n < 2 else 4.0, 0.0, -4.0)
+		room.used.append(label)
+	await get_tree().process_frame
+	room.tidy()
+	_check("above water the important name wins, the one next to it stays", room.used[0].visible and not room.used[1].visible and room.used[2].visible)
+	room.files.assign([room.used[2]])
+	room.tag = room.used[1]
+	room.used.remove_at(1)
+	room.tag.visible = true
+	room.tidy()
+	_check("the name you point at goes first, file names go away", room.tag.visible and not room.used[0].visible and not room.used[1].visible)
+	room.free()

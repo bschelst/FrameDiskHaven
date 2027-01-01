@@ -3,7 +3,7 @@ class_name PirateShip
 extends Node3D
 ## The big ship. It sails very slow around you and rolls on the waves.
 
-const AWAY := 47.0
+const AWAY := 36.0
 const START := 0.12
 # a round in about half an hour
 const SPEED := 0.0035
@@ -18,6 +18,7 @@ const LAMPS: Array[Vector3] = [Vector3(-13.2, 10.6, 0.0), Vector3(-0.2, 7.0, 0.0
 const FLAG_AT := Vector3(-0.95, 28.7, 0.0)
 
 var sea_level := -5.0
+var crew := Crew.new()
 var _looks: Array[ShaderMaterial] = []
 
 
@@ -48,6 +49,8 @@ func _ready() -> void:
 		lantern.position = at
 		lantern.material_override = shine
 		add_child(lantern)
+	add_child(crew)
+	_looks.append_array(crew.looks())
 
 
 func _paint(part: String) -> ShaderMaterial:
@@ -110,3 +113,8 @@ func sail(clock: float, moon_way: Vector3) -> void:
 	for look in _looks:
 		look.set_shader_parameter("clock", clock)
 		look.set_shader_parameter("moon_way", moon_way)
+	var lit := PackedVector3Array()
+	for at in LAMPS:
+		lit.append(global_transform * at if is_inside_tree() else transform * at)
+	for look in crew.looks():
+		look.set_shader_parameter("lamps", lit)

@@ -14,6 +14,7 @@ const STEEP := 0.7
 ## Further than this from where you look, the thing itself is not in view and the card would not be either.
 const ASIDE := deg_to_rad(30.0)
 const OUT_OF_SIGHT := deg_to_rad(40.0)
+const LEFT := deg_to_rad(30.0)
 
 
 ## Right in front of you, also when you look down. A bit higher than that, it is nicer for the neck.
@@ -45,11 +46,22 @@ static func open_ahead(panel: Panel3D, away: float) -> void:
 		put_ahead(panel, away)
 
 
-## Only when you would not see it where it stands.
+## Only when you would not see it where it stands. It comes on your left, so the middle stays free.
 static func bring(panel: Panel3D, away: float) -> void:
-	var eye := panel.get_viewport().get_camera_3d()
-	if (-eye.global_basis.z).angle_to(panel.global_position - eye.global_position) > OUT_OF_SIGHT:
-		put_ahead(panel, away)
+	var camera := panel.get_viewport().get_camera_3d()
+	if (-camera.global_basis.z).angle_to(panel.global_position - camera.global_position) <= OUT_OF_SIGHT and panel.fits_screen():
+		return
+	put_ahead(panel, away)
+	var eye := camera.global_position
+	var ahead := panel.global_position
+	var left := eye + Basis(Vector3.UP, LEFT) * (ahead - eye)
+	var size := panel.scale.x
+	# a big one goes back to the middle till all of it is on the screen
+	for step in 11:
+		panel.look_at_from_position(left.lerp(ahead, step * 0.1), eye, Vector3.UP, true)
+		panel.scale = Vector3.ONE * size
+		if panel.fits_screen():
+			return
 
 
 ## pick is the pick() of the city or of the sea.

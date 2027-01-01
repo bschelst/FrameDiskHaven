@@ -36,7 +36,7 @@ Linux does not store who made a file. It stores who owns it, so that is what you
 
 ![The card with all details of a photo](docs/photos/file-card.jpg)
 
-Around you is a sea at night with moving clouds, a pirate ship and a few fish. Every now and then lightning strikes the ship, with thunder. If bright flashes bother you, turn off the setting "Lightning". The setting "Moving background" stops all of it: the movement, the fish and the lightning.
+Around you is a sea at night with moving clouds, a pirate ship with seven pirates on board and a few fish. One of them steers, the others mop the deck, drink, walk around or look at you through a spyglass. Every now and then lightning strikes the ship, with thunder. If bright flashes bother you, turn off the setting "Lightning". The setting "Moving background" stops all of it: the movement, the pirates, the fish and the lightning.
 
 ![The pirate ship under the moon](docs/photos/ship.jpg)
 
@@ -247,6 +247,8 @@ The moon is made with the CGI Moon Kit of NASA's Scientific Visualization Studio
 The hands come from Godot XR Tools, made by Miodrag Sejic with MakeHuman and given away under CC0 (`godot/hands`).
 
 The ship is Dutch Ship Large 02 from Poly Haven, made by James Ray Cock, Rico Cilliers and Nicolò Zubbini, also CC0 (`godot/ship`).
+
+The pirates are made with MakeHuman, with clothes by punkduck, Elvaerwyn, Mindfront, culturalibre, Rehman Polanski and others. Some of the clothes are CC BY, so they are not under the MIT license. Their movements come from the motion capture database of Carnegie Mellon University (mocap.cs.cmu.edu, created with funding from NSF EIA-0196217). The whole list is in `godot/crew/LICENSE.txt`.
 
 The fish is the Barramundi from the glTF Sample Assets of the Khronos Group, made by Microsoft and CC0 too (`godot/fish`).
 

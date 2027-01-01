@@ -64,16 +64,40 @@ func _run() -> void:
 	main._toggle_wall()
 	rig.look(-0.35, 0.0)
 	await _shot("05-city-no-wall")
+	# names above water, also from other places
+	var home: Vector3 = main.world.position
+	for spot: Vector3 in [Vector3(1.5, 0.0, 1.5), Vector3(-1.5, -0.5, 2.0)]:
+		main.world.position = home + spot
+		await _wait(10)
+		await _shot("05-city-%d" % int(spot.x * 2.0))
+	main.world.position = home
 	rig.look(0.33, -0.5)
 	await _shot("12-moon")
 	rig.look(-0.15, -0.5)
 	await _shot("13-water")
 	await _wait(60)
 	await _shot("14-water-later")
+	# the crew through a strong lens
+	var lens := Camera3D.new()
+	add_child(lens)
+	lens.fov = 9.0
+	lens.global_position = rig.camera.global_position
+	for part: float in [-5.0, 4.0]:
+		lens.look_at(main.harbour._pirates.global_transform * Vector3(part, 5.0, 0.0))
+		lens.make_current()
+		await _shot("15-crew-%s" % ("back" if part < 0.0 else "front"))
+	rig.camera.make_current()
+	lens.queue_free()
 	rig.look(-0.12, 0.0)
 	main._toggle_dive()
 	await _wait(300)
 	await _shot("15-wrecks")
+	# somewhere else in the sea the names still have to be at their ships
+	for spot: Vector3 in [Vector3(5.0, 0.0, 3.0), Vector3(-4.0, 0.0, 6.0)]:
+		main.deep.position = spot
+		await _wait(10)
+		await _shot("15-wrecks-%d" % int(spot.x))
+	main.deep.position = Vector3.ZERO
 	main._toggle_inside()
 	await _wait(60)
 	await _shot("16-trash")

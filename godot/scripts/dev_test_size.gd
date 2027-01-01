@@ -123,6 +123,13 @@ static func arrive(main: Node, id: int, check: Callable) -> void:
 		main._toggle_wall()
 	main._press_wall()
 	check.call("the wall comes to where you look", _in_view(eye, main.wall))
+	check.call("on the left, not in the middle", eye.to_local(main.wall.global_position).x < -0.2)
+	main._toggle_wall()
+	var was: float = main.wall.grow
+	main.wall.grow = 1.5
+	main._press_wall()
+	check.call("a bigger wall too, and all of it is on the screen", main.wall.fits_screen() and eye.to_local(main.wall.global_position).x < -0.2)
+	main.wall.grow = was
 	main._reset_view()
 	check.call("reset the view turns you to the front", is_equal_approx(eye.rotation.y, 0.0) and is_equal_approx(eye.rotation.x, DesktopRig.PITCH))
 	card.grow = 1.0

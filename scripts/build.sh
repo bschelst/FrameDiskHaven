@@ -45,6 +45,7 @@ pack() {
   cp godot/ship/LICENSE.txt "$out/licenses/ship-CC0.txt"
   cp godot/fish/LICENSE.txt "$out/licenses/fish-CC0.txt"
   cp godot/reef/LICENSE.txt "$out/licenses/reef-CC0.txt"
+  cp godot/crew/LICENSE.txt "$out/licenses/crew.txt"
   cp godot/addons/godotopenxrvendors/licenses/* "$out/licenses/"
   python3 scripts/rust_licenses.py "$out/licenses/Rust.txt"
   "$godot" --headless --script "$root/scripts/engine_license.gd" -- "$root/$out/licenses/Godot.txt" > /dev/null 2>&1

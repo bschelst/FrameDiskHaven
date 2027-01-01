@@ -84,7 +84,8 @@ func _place_light() -> void:
 func _run() -> void:
 	if _built and not moves:
 		reef.stand_open()
-	set_process(visible and moves and not asleep)
+	# also when nothing moves the names have to find their place
+	set_process(visible and not asleep)
 
 
 ## Call it when the app starts, then diving itself goes without a hiccup.
@@ -144,10 +145,14 @@ func _look(shader: Shader) -> ShaderMaterial:
 
 
 func _process(delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		WreckNames.arrange(wrecks, net._sign, camera.global_position, func(wreck: Wreck) -> bool: return wreck.id >= 0 and wreck.id in [_hovered, _selected])
+	if not moves:
+		return
 	_clock += delta
 	for look in _looks:
 		look.set_shader_parameter("clock", _clock)
-	var camera := get_viewport().get_camera_3d()
 	if camera != null:
 		reef.watch(global_transform.affine_inverse() * camera.global_position, delta)
 	if _bubbles > 0.0:
@@ -242,12 +247,10 @@ func _add_wreck(id: int, info: Dictionary) -> void:
 	wreck.node.add_child(glow)
 	add_child(wreck.node)
 	wreck.box = _hull.get_aabb()
-	wreck.label = _make_label(0.0052 if spot.y == NEAR else 0.0098)
-	wreck.label.text = "%s\n%s,  last changed %s" % [City.short_name(info.name, 30), info.size_text, haven.date_text(info.mtime).left(10)]
+	wreck.label = _make_label(0.0052)
+	wreck.label.text = "%s\n%s\nlast changed %s" % [City.short_name(info.name, 30), info.size_text, haven.date_text(info.mtime).left(10)]
 	add_child(wreck.label)
-	# a bit to you and high enough, so no mast or plant hangs in front of it
-	wreck.label.position = Vector3(at.x, 0.0, at.z) * (1.0 - (5.5 if n == 0 else 3.2) / spot.y)
-	wreck.label.position.y = maxf(at.y + size * 11.5 + 0.7, 3.9 if spot.y == NEAR else 4.6)
+	WreckNames.hang(wreck)
 	wrecks.append(wreck)
 
 

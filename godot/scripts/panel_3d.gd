@@ -114,6 +114,13 @@ func on_screen(at: Vector3, size: float) -> Vector3:
 	return Vector3(clampf(at.x, -side, side), clampf(at.y, -up, up), at.z)
 
 
+## All corners on the flat screen. In the headset you just turn your head.
+func fits_screen() -> bool:
+	var eye := get_viewport().get_camera_3d()
+	return not _in_front or [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(-0.5, 0.5), Vector2(0.5, 0.5)].all(func(spot: Vector2) -> bool:
+		return eye.is_position_in_frustum(global_transform * Vector3(spot.x * size_m.x, spot.y * size_m.y, 0.0)))
+
+
 func _in_view(wanted: float) -> float:
 	if wanted <= grow:
 		return wanted

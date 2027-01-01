@@ -82,6 +82,7 @@ func _process(delta: float) -> void:
 		look.set_shader_parameter("clock", _clock)
 	_move_moon()
 	_move_ship()
+	_pirates.crew.live(delta)
 	_fish.swim(delta, _clock, _moon_way)
 	_lightning.advance(delta)
 	_light_up()

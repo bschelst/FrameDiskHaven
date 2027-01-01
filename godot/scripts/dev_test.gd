@@ -51,6 +51,7 @@ func _run() -> void:
 	_test_fish()
 	await _test_lightning()
 	_test_ship()
+	TestCrew.run(main.harbour._pirates, _check)
 	await _test_move_card()
 	_test_card_in_sight()
 	await _test_open_blocks()

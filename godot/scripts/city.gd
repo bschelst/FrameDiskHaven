@@ -37,7 +37,7 @@ var _halo_mesh := MultiMeshInstance3D.new()
 var _tag: Label3D
 var _spare: Array[Label3D] = []
 var _named: Dictionary[int, Label3D] = {}
-var _labels := Node3D.new()
+var _labels := NameRoom.new()
 var _tower_material: ShaderMaterial
 var _tower_box: ArrayMesh
 var _tower_sides: ArrayMesh
@@ -104,6 +104,7 @@ func _ready() -> void:
 	add_child(_beam_mesh)
 	add_child(_labels)
 	_tag = _make_label("", Vector3.ZERO, 0.0014, Palette.ACCENT, _bold)
+	_labels.tag = _tag
 	_tag.render_priority = 6
 	_tag.outline_render_priority = 5
 	_tag.no_depth_test = true
@@ -193,6 +194,7 @@ func _build() -> void:
 	_discs.clear()
 	# used again, because making new labels was the slowest part of entering a folder
 	_named.clear()
+	_labels.empty()
 	for label: Label3D in _labels.get_children():
 		label.visible = false
 	_spare.assign(_labels.get_children())
@@ -587,8 +589,6 @@ func hover(hit: Dictionary) -> void:
 func _show_tag(id: int, spot: Vector3) -> void:
 	var info: Dictionary = haven.info(id) if id >= 0 else {}
 	_tag.visible = not info.is_empty() and id != focus and _is_shown(id) and not (_open and _open.id == id)
-	for named: int in _named:
-		_named[named].visible = not _tag.visible
 	if _tag.visible:
 		_tag.text = "%s\n%s\n%s" % [short_name(info.name, 34), info.size_text, "Folder" if info.is_dir else info.class_name]
 		_tag.position = global_transform.affine_inverse() * spot + (Vector3.ZERO if in_streets() else Vector3(0.0, 0.2, 0.0))
@@ -697,6 +697,7 @@ func _add_labels() -> void:
 		var info: Dictionary = haven.info(ids[n])
 		# all count from the highest tower, so they can never land on one height
 		_named[ids[n]] = _label(short_name(info.name, 22), Vector3(place.x, top + 0.10 + 0.14 * float(TOWER_LABELS - 1 - n), place.z), 0.0012, Palette.TEXT)
+	_labels.files.assign(_named.values())
 	fade_names(_names_gone)
 	if ids.is_empty():
 		_label("No files here, only folders", Vector3(0.0, 0.12, 0.0), 0.0012, Palette.DIM)
@@ -710,6 +711,7 @@ func _label(text: String, at: Vector3, pixel: float, colour: Color) -> Label3D:
 	if _spare.is_empty():
 		var made := _make_label(text, at, pixel, colour, _font)
 		_labels.add_child(made)
+		_labels.used.append(made)
 		return made
 	var label: Label3D = _spare.pop_back()
 	label.text = text
@@ -718,6 +720,7 @@ func _label(text: String, at: Vector3, pixel: float, colour: Color) -> Label3D:
 	label.modulate = colour
 	label.outline_modulate.a = 1.0
 	label.visible = true
+	_labels.used.append(label)
 	return label
 
 

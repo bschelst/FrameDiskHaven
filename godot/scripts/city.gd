@@ -18,6 +18,8 @@ const RING_DROP := -0.5
 const FAR_DROP := -2.6
 const UP_HEIGHT := 1.9
 const TOWER_LABELS := 3
+## So close your hand has to be to take what floats out of a block, in metres of your room.
+const CONTENT_SPARE := 0.035
 
 enum Kind { FOCUS, FOLDER, FAR, UP }
 
@@ -46,6 +48,8 @@ var _picture_id := -1
 var _lit: Dictionary[int, bool] = {}
 var _selected := -1
 var _hovered := -1
+## A file that just went to the trash, until the new tree is here.
+var _gone := -1
 var _motion: Tween
 var _signs := StreetSigns.new()
 var _names_gone := 0.0
@@ -320,7 +324,7 @@ func _light_tower(folder: int, index: int, value: float) -> void:
 
 
 func _light_of(id: int) -> float:
-	if _open and id == _open.id:
+	if (_open and id == _open.id) or (id == _gone and id >= 0):
 		return -1.0
 	if id == _selected or id == _hovered:
 		return 1.0
@@ -445,7 +449,7 @@ func touch(point: Vector3, reach: float) -> Dictionary:
 		if spot.y < -near or spot.y > disc.top + near or Vector2(spot.x, spot.z).length() > disc.radius + near:
 			continue
 		var index: int = haven.touch_tower(disc.id, spot, near)
-		if index >= 0:
+		if index >= 0 and haven.tower_ids(disc.id)[index] != _gone:
 			return { "id": haven.tower_ids(disc.id)[index], "is_dir": false, "folder": disc.id, "index": index, "point": point, "distance": 0.0 }
 	return {}
 
@@ -499,6 +503,44 @@ func leave_lid(id: int, open: bool) -> bool:
 	return true
 
 
+## Is there something above the open block that a hand can take?
+func has_content() -> bool:
+	return open_id() >= 0
+
+
+func is_at_content(point: Vector3) -> bool:
+	return has_content() and is_visible_in_tree() and _open.is_at_content(point, CONTENT_SPARE / maxf(global_basis.get_scale().x, 0.001))
+
+
+## The block does not show it any more, until return_content(). Null when no block is open.
+func lend_content() -> MeshInstance3D:
+	return _open.lend_content(true) if has_content() else null
+
+
+func return_content() -> void:
+	if _open:
+		_open.lend_content(false)
+
+
+func content_place() -> Vector3:
+	return _open.content_place()
+
+
+## This file is not there any more. The block goes at once, the new tree comes a moment later. -1 when it is back.
+func lose(id: int) -> void:
+	var before := _gone
+	_gone = id
+	# by now another one can be open
+	if id >= 0 and id == _selected:
+		_selected = -1
+	if id >= 0 and id == _hovered:
+		_hovered = -1
+		_tag.visible = false
+	if _open and _open.id == id:
+		_drop_open()
+	_refresh_light([before, id])
+
+
 func show_picture(id: int, picture: Image) -> void:
 	_picture_id = id
 	_picture = picture
@@ -521,6 +563,7 @@ func forget_ids() -> void:
 	_lit.clear()
 	_selected = -1
 	_hovered = -1
+	_gone = -1
 	_tag.visible = false
 
 
@@ -573,7 +616,7 @@ func pick(origin: Vector3, direction: Vector3) -> Dictionary:
 			continue
 		if _towers.has(disc.id) and disc.kind != Kind.FAR:
 			var hit: Vector2 = haven.pick_tower(disc.id, from - disc.at - Vector3(0.0, 0.015, 0.0), along)
-			if hit.x >= 0.0 and hit.y < nearest:
+			if hit.x >= 0.0 and hit.y < nearest and haven.tower_ids(disc.id)[int(hit.x)] != _gone:
 				nearest = hit.y
 				best = { "id": haven.tower_ids(disc.id)[int(hit.x)], "is_dir": false, "folder": disc.id, "index": int(hit.x) }
 		if absf(along.y) < 0.0001:

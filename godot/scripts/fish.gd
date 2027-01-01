@@ -65,7 +65,8 @@ func _ready() -> void:
 		one.heading = _dice.randf_range(-PI, PI)
 		one.left = _dice.randf_range(1.0, REST_MAX)
 		add_child(one.node)
-		one.drops = _make_drops()
+		one.drops = make_drops()
+		add_child(one.drops)
 		one.goal = _somewhere()
 		one.node.position = _somewhere() + Vector3.DOWN * DEEP
 		_school.append(one)
@@ -167,7 +168,8 @@ func _move(one: Swimmer, delta: float, clock: float) -> void:
 	one.node.set_instance_shader_parameter("bend", one.turning)
 
 
-func _make_drops() -> CPUParticles3D:
+## Water that jumps up, for everything that falls in the sea.
+static func make_drops() -> CPUParticles3D:
 	var drops := CPUParticles3D.new()
 	var ball := SphereMesh.new()
 	ball.radius = 0.009
@@ -193,5 +195,4 @@ func _make_drops() -> CPUParticles3D:
 	drops.gravity = Vector3.DOWN * GRAVITY
 	drops.scale_amount_min = 0.4
 	drops.scale_amount_max = 1.5
-	add_child(drops)
 	return drops

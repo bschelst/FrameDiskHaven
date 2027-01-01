@@ -42,14 +42,17 @@ fi
 
 cp -a "$work/trips" "$work/streets"
 cp -a "$work/trips" "$work/dive"
+cp -a "$work/trips" "$work/trash"
 mv "$work/trips" "$work/pictures"
 
-names=(app pictures streets dive)
+names=(app pictures streets dive trash)
 jobs=()
 run app "$work/app" "--selftest=$work/app/tree" & jobs+=($!)
 for part in pictures streets dive; do
   run "$part" "$work/$part" "--triptest=$work/$part/tree" "--part=$part" & jobs+=($!)
 done
+# its trash is in the same temporary folder, never the real one
+run trash "$work/trash" "--trashtest=$work/trash/tree" & jobs+=($!)
 failed=()
 for n in "${!jobs[@]}"; do
   wait "${jobs[$n]}" || failed+=("${names[$n]}")

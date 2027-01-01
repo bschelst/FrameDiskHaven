@@ -25,6 +25,7 @@ var may_stretch := true
 var _yaw := 0.0
 var _pitch := -0.20
 var _looking := false
+var _last_ratio := 0.0
 
 
 func _ready() -> void:
@@ -52,6 +53,18 @@ func update(delta: float) -> void:
 	if absf(along.dot(Vector3.UP)) < 0.999:
 		pointer.global_basis = Basis.looking_at(along)
 	pointer.update()
+
+
+## Puts a panel in the bottom right corner of the window, whatever its shape is.
+func dock(panel: Panel3D) -> void:
+	var room := get_viewport().get_visible_rect().size
+	var ratio := room.x / maxf(room.y, 1.0)
+	if is_equal_approx(ratio, _last_ratio):
+		return
+	_last_ratio = ratio
+	var half := tan(deg_to_rad(camera.fov * 0.5))
+	var size := panel.size_m * panel.scale.x * 0.5
+	panel.position = Vector3(half * ratio - size.x - 0.03, -half + size.y + 0.03, -1.0)
 
 
 func _fly(delta: float) -> void:

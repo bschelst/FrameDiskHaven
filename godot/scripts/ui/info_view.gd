@@ -8,8 +8,12 @@ signal enter_folder(id: int)
 signal go_there(id: int)
 signal changed
 signal closed
+## The answer on "to the trash?" when it is no, or when it is not possible.
+signal trash_refused
 
 const MAX_ROWS := 17
+
+enum Ask { NOTHING, OPEN, RUN, TRASH }
 
 var haven: Node
 var id := -1
@@ -35,7 +39,12 @@ var _ask_name: Label
 var _yes: Button
 var _wait := Timer.new()
 var _open_asks := false
-var _runs := true
+var _asking := Ask.NOTHING
+var _trash: Button
+var _back: Button
+var _may_go := false
+## The file is in the trash, and the card only stays to get it back.
+var in_trash := false
 var _previewed := false
 var _remark := ""
 var _mark := ColorRect.new()
@@ -52,6 +61,9 @@ func _ready() -> void:
 	_name = UiKit.text("", 40, Palette.TEXT, true)
 	_size = UiKit.text("", 72, Palette.TEXT, true)
 	_note = UiKit.text("", 25, Palette.WARN)
+	_note.clip_text = false
+	_note.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 18)
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -84,11 +96,20 @@ func _ready() -> void:
 	_text.max_lines_visible = 6
 	body.add_child(_text)
 	body.add_child(_buttons)
+	_trash = UiKit.button("Move to trash", 26, ask_trash)
+	_back = UiKit.button("Put it back", 30, _put_back)
+	for made: Button in [_trash, _back]:
+		made.size_flags_horizontal = Control.SIZE_SHRINK_END
+		made.visible = false
+		body.add_child(made)
 	_make_buttons()
 	_make_question(body)
 	haven.preview_ready.connect(_on_preview)
 	haven.details_ready.connect(_on_details)
 	haven.launch_failed.connect(_on_launch_failed)
+	haven.trash_ready.connect(_on_trash_ready)
+	haven.trashed.connect(_on_trashed)
+	haven.returned.connect(_on_returned)
 
 
 func _make_buttons() -> void:
@@ -96,7 +117,7 @@ func _make_buttons() -> void:
 	_enter = UiKit.button("Enter", 30, func() -> void: enter_folder.emit(id))
 	_view = UiKit.button("View", 30, func() -> void: view_file.emit(path))
 	_open = UiKit.button("Open with app", 30, _press_open)
-	_run = UiKit.button("Run", 30, _ask_about.bind(true))
+	_run = UiKit.button("Run", 30, _ask_about.bind(Ask.RUN))
 	_there = UiKit.button("To its folder", 30, func() -> void: go_there.emit(id))
 	for made: Button in [_there, _enter, _view, _open, _run]:
 		made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -121,7 +142,7 @@ func _make_question(body: VBoxContainer) -> void:
 	_wait.timeout.connect(_allow_yes)
 	add_child(_wait)
 	_yes = UiKit.button("", 30, _on_yes)
-	for made: Button in [_yes, UiKit.button("No", 30, _show_question.bind(false))]:
+	for made: Button in [_yes, UiKit.button("No", 30, stop_asking)]:
 		made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(made)
 	_ask.add_child(row)
@@ -130,6 +151,9 @@ func _make_question(body: VBoxContainer) -> void:
 
 
 func show_item(item: int) -> void:
+	stop_asking()
+	in_trash = false
+	_back.visible = false
 	id = item
 	path = haven.path_of(item)
 	var info: Dictionary = haven.info(item)
@@ -142,6 +166,7 @@ func show_item(item: int) -> void:
 	_say(_remark)
 	_picture.visible = false
 	_text.visible = false
+	_trash.visible = _may_ask(info)
 	_show_question(false)
 	_fill([], [])
 	_enter.visible = info.is_dir
@@ -170,6 +195,7 @@ func _notes(info: Dictionary) -> String:
 
 func _say(text: String) -> void:
 	_note.text = text
+	_note.add_theme_color_override("font_color", Palette.TEXT if in_trash else Palette.WARN)
 	_note.visible = text != ""
 
 
@@ -219,48 +245,155 @@ func _on_preview(item: int, text: String, picture: Image, _problem: String) -> v
 func _show_question(yes: bool) -> void:
 	_ask.visible = yes
 	_buttons.visible = not yes
+	_trash.visible = not yes and not in_trash and _may_ask(haven.info(id))
 	changed.emit()
+
+
+func _may_ask(info: Dictionary) -> bool:
+	return not info.is_empty() and not info.is_dir and not info.is_link
+
+
+## The same as pressing No, for when the card goes away with a question on it.
+func stop_asking() -> void:
+	var was := _asking
+	_asking = Ask.NOTHING
+	if was == Ask.NOTHING:
+		return
+	_show_question(false)
+	if was == Ask.TRASH:
+		haven.forget_trash()
+		trash_refused.emit()
 
 
 func _press_open() -> void:
 	if _open_asks:
-		_ask_about(false)
+		_ask_about(Ask.OPEN)
 	else:
 		_open_file(false)
 
 
 ## The whole name, so an ending like .sh cannot hide behind a row of spaces.
-func _ask_about(runs: bool) -> void:
-	_runs = runs
+func _ask_about(what: Ask) -> void:
+	_asking = what
 	# the name that is on the card, that one belongs to `path`
 	var shown := _name.text
 	while shown.contains("   "):
 		shown = shown.replace("   ", " ␣ ")
 	_ask_name.text = shown
 	_ask_text.text = "It can do everything that you can do. Only go on when you trust it."
-	if not runs:
-		_ask_text.text = "Your system may start this file as a program. " + _ask_text.text
-	_yes.text = "Yes, run it" if runs else "Yes, open it"
+	match what:
+		Ask.OPEN:
+			_ask_text.text = "Your system may start this file as a program. " + _ask_text.text
+			_yes.text = "Yes, open it"
+		Ask.RUN:
+			_yes.text = "Yes, run it"
+		Ask.TRASH:
+			_ask_text.text = "Looking if this file can go"
+			_yes.text = "Yes, to the trash"
 	_yes.disabled = true
 	_wait.start()
 	_show_question(true)
 
 
 func _allow_yes() -> void:
-	_yes.disabled = false
+	# for the trash the disk has to answer first
+	_yes.disabled = _asking == Ask.TRASH and not _may_go
 	changed.emit()
 
 
 func _on_yes() -> void:
+	var what := _asking
+	_asking = Ask.NOTHING
 	_show_question(false)
-	if _runs:
-		_run_file()
+	match what:
+		Ask.RUN:
+			_run_file()
+		Ask.OPEN:
+			_open_file(true)
+		Ask.TRASH:
+			# a second try while it is busy makes no sense
+			_trash.visible = false
+			if haven.trash_file(path):
+				_say("Moving it to the trash")
+			else:
+				_say("Not moved, ask it again")
+				trash_refused.emit()
+
+
+## Only asks. Nothing happens to the file before the yes.
+func ask_trash() -> void:
+	if in_trash or not _may_ask(haven.info(id)):
+		_say("Only normal files can go to the trash")
+		changed.emit()
+		trash_refused.emit()
+		return
+	if _asking == Ask.TRASH:
+		# the button and then the throw: a new question, not a no
+		haven.forget_trash()
+		_asking = Ask.NOTHING
+	stop_asking()
+	_may_go = false
+	_ask_about(Ask.TRASH)
+	haven.ask_trash(path)
+
+
+func _on_trash_ready(which: PackedByteArray, careful: bool, problem: String) -> void:
+	if _asking != Ask.TRASH or which != path:
+		return
+	if problem != "":
+		stop_asking()
+		_say(problem)
 	else:
-		_open_file(true)
+		_may_go = true
+		_ask_text.text = "Move this one file (%s) to the trash? You can put it back." % _size.text
+		if careful:
+			_ask_text.text = "Careful, this is a program or a hidden file. Something can need it. " + _ask_text.text
+		if _wait.is_stopped():
+			_allow_yes()
+	changed.emit()
+
+
+func _on_trashed(which: PackedByteArray, problem: String) -> void:
+	if which != path:
+		return
+	if problem != "":
+		_show_question(false)
+		_say(problem)
+		changed.emit()
+		return
+	in_trash = true
+	# the old number means nothing any more, and late answers for it may not come on this card
+	id = -1
+	_fill([], [])
+	_picture.visible = false
+	_text.visible = false
+	for made: Button in [_enter, _view, _open, _run, _there, _trash]:
+		made.visible = false
+	_back.visible = true
+	_say("In the trash. After you close this card you find it in the trash of your file manager.")
+	changed.emit()
+
+
+func _put_back() -> void:
+	_back.visible = false
+	_say("Putting it back" if haven.put_back(path) else "Not possible any more, look in the trash of your file manager")
+	changed.emit()
+
+
+func _on_returned(which: PackedByteArray, problem: String) -> void:
+	if which != path or not in_trash:
+		return
+	_back.visible = problem != ""
+	_say("It is back where it was" if problem == "" else problem)
+	changed.emit()
 
 
 ## The same file in a new tree: leave everything on the card where it is.
 func renew(item: int) -> void:
+	if in_trash:
+		# it came back
+		show_item(item)
+		return
 	id = item
 	var info: Dictionary = haven.info(item)
 	_size.text = info.get("size_text", "")

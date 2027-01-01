@@ -172,7 +172,7 @@ func _test_run_safety() -> void:
 	await _until(func() -> bool: return view.id != 0, 2.0)
 	_check("the card follows a new scan", before > 0 and haven.path_of(view.id) == view.path)
 	_check("the question stays open", view._ask.visible and card.global_transform.is_equal_approx(place))
-	view._ask_about(true)
+	view._ask_about(InfoView.Ask.RUN)
 	_check("the question names the file on the card", view._ask_name.text == "start.sh")
 	card.point_at(Vector2.ZERO)
 	view._show_question(false)

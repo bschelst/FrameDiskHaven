@@ -38,6 +38,10 @@ const CARD_NEAR := 0.06
 
 var world: Node3D
 var pointer := Pointer.new()
+## Can take what floats out of a block, and throw it.
+var overboard: Overboard
+## The file of the card that is open now.
+var file_of_card := Callable()
 var camera := XRCamera3D.new()
 var left := XRController3D.new()
 var right := XRController3D.new()
@@ -68,6 +72,7 @@ var _press := {}
 var _shut_at := -REST_MS
 var _carry: Dictionary[XRController3D, Panel3D] = {}
 var _carry_by_line := {}
+var _throw := {}
 var _clicks := 0
 var _since_wheel := 0.0
 
@@ -110,6 +115,11 @@ func _add_hand(hand: XRController3D) -> void:
 	_hands[hand] = model
 
 
+func throw_with(way_out: Overboard, card_file: Callable) -> void:
+	overboard = way_out
+	file_of_card = card_file
+
+
 func set_dark_hands(dark: bool) -> void:
 	for model: HandModel in _hands.values():
 		model.set_dark(dark)
@@ -133,6 +143,7 @@ func _update_hands(delta: float) -> void:
 func let_go() -> void:
 	_grab[&"left"] = false
 	_grab[&"right"] = false
+	_drop_thing()
 	_leave_lid(true)
 	_stop_push()
 	_was_away.clear()
@@ -156,7 +167,7 @@ func update(delta: float, entering: bool) -> void:
 
 
 func _is_busy(hand: XRController3D) -> bool:
-	return _lid.get("hand") == hand or _push.has(hand) or not _touch.get(hand, {}).is_empty()
+	return _lid.get("hand") == hand or _throw.get("hand") == hand or _push.has(hand) or not _touch.get(hand, {}).is_empty()
 
 
 func _tip_of(hand: XRController3D) -> Vector3:
@@ -261,12 +272,14 @@ func _update_touch(delta: float, entering: bool) -> void:
 	for hand: XRController3D in _carry.keys():
 		if not hand.get_is_active():
 			_put_card(hand)
-	_update_push(entering or _grab[&"left"] or _grab[&"right"])
+	if not _throw.is_empty() and not (_throw.hand.get_is_active() and overboard.is_held()):
+		_drop_thing()
+	_update_push(entering or _grab[&"left"] or _grab[&"right"] or not _throw.is_empty())
 	if not _lid.is_empty():
 		_pull_lid(delta)
 	for hand in _hands:
 		var hit := {}
-		if _lid.get("hand") == hand:
+		if _lid.get("hand") == hand or _throw.get("hand") == hand:
 			continue
 		if hand.get_is_active() and not entering and not _grab[&"left" if hand == left else &"right"]:
 			hit = _feel_block(hand, TOUCH)
@@ -339,6 +352,34 @@ func _put_card(hand: XRController3D) -> void:
 		_carry.erase(hand)
 
 
+## What floats above an open block: hold the button, and let go while you throw.
+func _take_thing(hand: XRController3D, button: String) -> bool:
+	if not _throw.is_empty():
+		return _throw.hand == hand
+	if overboard == null or not _lid.is_empty() or _carry.has(hand) or _grab[&"left" if hand == left else &"right"]:
+		return false
+	if not hand.get_is_active() or (hand == right and button == "trigger_click" and pointer.on_panel()):
+		return false
+	var model := _hands[hand]
+	for spot: Vector3 in [model.fingertip, model.fingertip.lerp(model.palm, 0.5), model.palm]:
+		var point := hand.global_transform * spot
+		if overboard.can_take(point) and overboard.take(hand, point, file_of_card.call()):
+			_throw = { "hand": hand, "button": button }
+			_stop_push()
+			_press.erase(hand)
+			_touch[hand] = {}
+			buzz(0.4, hand)
+			return true
+	return false
+
+
+## Not thrown by you: the headset went off, or we lost the hand.
+func _drop_thing() -> void:
+	if not _throw.is_empty():
+		_throw = {}
+		overboard.drop()
+
+
 ## Gives false when there is nothing to open here, then the button does its normal work.
 func _take_lid(hand: XRController3D, button: String) -> bool:
 	if not _lid.is_empty():
@@ -387,7 +428,7 @@ func _pull_lid(delta: float) -> void:
 		buzz(0.18, hand)
 
 
-## Other folder or new numbers: what the hands knew means nothing now.
+## Other folder or new numbers: what the hands knew means nothing now. What you hold stays in your hand.
 func forget() -> void:
 	_lid = {}
 	_push = {}
@@ -509,7 +550,7 @@ func buzz(strength: float, hand: XRController3D = right) -> void:
 
 
 func _on_button(button: String, hand: XRController3D) -> void:
-	if button in ["grip_click", "trigger_click"] and _take_lid(hand, button):
+	if button in ["grip_click", "trigger_click"] and (_take_thing(hand, button) or _take_lid(hand, button)):
 		return
 	match button:
 		"grip_click":
@@ -531,6 +572,11 @@ func _on_button(button: String, hand: XRController3D) -> void:
 func _on_release(button: String, hand: XRController3D) -> void:
 	if button == "grip_click":
 		_put_card(hand)
+	if button in ["grip_click", "trigger_click"] and _throw.get("hand") == hand:
+		if button == _throw.button:
+			_throw = {}
+			overboard.release()
+		return
 	if button in ["grip_click", "trigger_click"] and _lid.get("hand") == hand:
 		if button == _lid.button:
 			_leave_lid()

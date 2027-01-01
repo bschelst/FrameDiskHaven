@@ -37,6 +37,7 @@ func _ready() -> void:
 	_tones[&"select"] = _tone([660.0, 990.0], 0.13)
 	_tones[&"enter"] = _tone([220.0, 330.0, 495.0], 0.45)
 	_tones[&"up"] = _tone([330.0, 247.0], 0.3)
+	_tones[&"splash"] = _splash(0.7)
 
 
 func play(which: StringName, at: Vector3) -> void:
@@ -91,6 +92,26 @@ func _tone(notes: Array[float], seconds: float) -> AudioStreamWAV:
 			value += sin(TAU * notes[k] * t) * smoothstep(0.0, 0.08, part - 0.18 * k)
 		value *= pow(1.0 - part, 2.0) * minf(1.0, part * 40.0) / notes.size()
 		data.encode_s16(n * 2, int(clampf(value, -1.0, 1.0) * 26000.0))
+	return _wav(data)
+
+
+## Noise that gets darker and softer, like something that falls in the water.
+func _splash(seconds: float) -> AudioStreamWAV:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 7
+	var count := int(RATE * seconds)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var soft := 0.0
+	for n in count:
+		var part := float(n) / count
+		soft = lerpf(soft, dice.randf_range(-1.0, 1.0), lerpf(0.55, 0.06, sqrt(part)))
+		var value := soft * 1.6 * pow(1.0 - part, 2.2) * minf(1.0, part * 60.0)
+		data.encode_s16(n * 2, int(clampf(value, -1.0, 1.0) * 26000.0))
+	return _wav(data)
+
+
+func _wav(data: PackedByteArray) -> AudioStreamWAV:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = RATE

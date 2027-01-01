@@ -27,6 +27,8 @@ var _texture: ImageTexture
 # a film may be bigger than a photo
 var _bigger := 1.0
 var _motion: Tween
+# somebody has the content in the hand now
+var _lent := false
 
 
 ## `data` is what the block has in the big mesh: class and icon, new, height.
@@ -112,7 +114,7 @@ func set_amount(value: float) -> void:
 	_lid.rotation.x = -amount * LID_ANGLE
 	var out := smoothstep(0.25, 1.0, amount)
 	var size := _shape * _bigger * _wide * lerpf(0.35, 0.95, out)
-	_content.visible = out > 0.01
+	_content.visible = out > 0.01 and not _lent
 	_content.scale = Vector3(maxf(size.x, 0.0001), maxf(size.y, 0.0001), 1.0)
 	_content.position = Vector3.UP * (_high + lerpf(-0.5 * _wide, size.y * 0.5 + 0.35 * _wide, out))
 	_content_look.set_shader_parameter("shown", out)
@@ -123,6 +125,30 @@ func set_amount(value: float) -> void:
 func is_at_lid(point: Vector3, spare: float) -> bool:
 	var at := _lid.global_transform.affine_inverse() * point
 	return absf(at.x) < _wide * 0.5 + spare and at.y > -spare and at.y < _wide * LID_THICK + spare and at.z > -spare and at.z < _wide + spare
+
+
+## Is this point on what floats above the block? World space, `spare` in the size of the block.
+func is_at_content(point: Vector3, spare: float) -> bool:
+	var eye := get_viewport().get_camera_3d()
+	if eye == null or _lent or not _content.visible:
+		return false
+	# it always looks at you, so it is flat in that direction
+	var back := global_transform.affine_inverse()
+	var away := back * point - _content.position
+	var to_eye := back * eye.global_position - _content.position
+	to_eye = Vector3(to_eye.x, 0.0, to_eye.z).normalized()
+	var aside := absf(away.dot(to_eye.cross(Vector3.UP)))
+	return absf(away.dot(to_eye)) < spare and aside < _content.scale.x * 0.5 + spare and absf(away.y) < _content.scale.y * 0.5 + spare
+
+
+func lend_content(out: bool) -> MeshInstance3D:
+	_lent = out
+	set_amount(amount)
+	return _content
+
+
+func content_place() -> Vector3:
+	return _content.global_position
 
 
 ## From the hinge to you, the way an open lid falls.

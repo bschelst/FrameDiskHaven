@@ -19,6 +19,8 @@ pub enum CoreError {
     NoPreview(&'static str),
     #[error("not started: {0}")]
     NoLaunch(&'static str),
+    #[error("not moved: {0}")]
+    NoTrash(&'static str),
     #[error("cannot watch folders: {0}")]
     Watch(String),
 }

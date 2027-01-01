@@ -93,6 +93,11 @@ func _move_ship() -> void:
 	_sea_look.set_shader_parameter("lantern_front", transform * _pirates.transform * PirateShip.LAMPS[3])
 
 
+## How high the sea is at this place, with the waves. World space, while you stand in the harbour.
+func water_height(at: Vector3) -> float:
+	return global_position.y - SEA_DEEP + Waves.height(at, _clock)
+
+
 ## The light of the lightning on the clouds, the water and the ship.
 func _light_up() -> void:
 	var flash := _lightning.flash

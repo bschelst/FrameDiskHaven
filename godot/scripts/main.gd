@@ -30,6 +30,7 @@ var projector := Projector.new()
 var deep := Deep.new()
 var inside := Inside.new()
 var dive := Dive.new()
+var overboard := Overboard.new()
 var xr_rig: XrRig
 var desktop_rig: DesktopRig
 
@@ -47,10 +48,9 @@ var _scan_next := false
 var _covered := false
 var _unseen := false
 var _away := false
-var _last_eye_ratio := 0.0
 var _xr: XRInterface
 var _args := {}
-var _deck := MeshInstance3D.new()
+var _deck := Surroundings.deck()
 # the wall is in the way on a trip, so it closes and comes back after it
 var _wall_waits := false
 
@@ -79,6 +79,7 @@ func _ready() -> void:
 	_start_dev_tool("shot", "res://scripts/dev_shots.gd")
 	_start_dev_tool("selftest", "res://scripts/dev_test.gd")
 	_start_dev_tool("triptest", "res://scripts/dev_test_trips.gd")
+	_start_dev_tool("trashtest", "res://scripts/dev_test_trash.gd")
 
 
 ## Pictures and self test. These scripts are not in the exported app.
@@ -99,25 +100,9 @@ func _read_args() -> void:
 
 
 func _make_surroundings() -> void:
-	var environment := Environment.new()
-	# the sky is a mesh in harbour.gd: a real Sky draws its reflections again each time something moves
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Palette.VOID
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
-	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	var node := WorldEnvironment.new()
-	node.environment = environment
-	add_child(node)
+	add_child(Surroundings.night())
 	add_child(harbour)
 	harbour.thunder.connect(sounds.thunder)
-	var plate := PlaneMesh.new()
-	plate.size = Vector2(2.0, 2.0)
-	_deck.mesh = plate
-	var material := ShaderMaterial.new()
-	material.shader = preload("res://shaders/deck.gdshader")
-	material.set_shader_parameter("brand", Palette.BRAND)
-	_deck.material_override = material
-	_deck.scale = Vector3(0.85, 1.0, 0.85)
 	add_child(_deck)
 
 
@@ -125,11 +110,15 @@ func _make_surroundings() -> void:
 func _make_trips() -> void:
 	var rig: Node3D = xr_rig if xr_rig else desktop_rig
 	var camera: Camera3D = xr_rig.camera if xr_rig else desktop_rig.camera
-	for helper: Node in [gallery, projector, deep]:
+	for helper: Node in [gallery, projector, deep, overboard]:
 		helper.set("haven", haven)
 		add_child(helper)
-	gallery.city = city
-	projector.city = city
+	for helper: Node in [gallery, projector, overboard]:
+		helper.set("city", city)
+	overboard.harbour = harbour
+	overboard.sounds = sounds
+	if xr_rig:
+		xr_rig.throw_with(overboard, func() -> PackedByteArray: return _selected_path)
 	deep.build()
 	inside.world = world
 	inside.city = city
@@ -145,6 +134,10 @@ func _make_trips() -> void:
 	inside.changed.connect(_on_inside)
 	dive.changed.connect(_on_dive)
 	projector.problem.connect(info_view.tell)
+	overboard.asks.connect(_on_overboard)
+	info_view.trash_refused.connect(func() -> void: overboard.come_back(overboard.path))
+	haven.trashed.connect(_on_trashed)
+	haven.returned.connect(_on_returned)
 
 
 func _make_panels() -> void:
@@ -290,19 +283,7 @@ func _process(delta: float) -> void:
 	elif desktop_rig:
 		desktop_rig.typing = wall.visible and wall_view.tab == WallView.Tab.SEARCH
 		desktop_rig.update(delta)
-		_dock_wrist()
-
-
-## Bottom right corner of the window, whatever its shape is.
-func _dock_wrist() -> void:
-	var room := get_viewport().get_visible_rect().size
-	var ratio := room.x / maxf(room.y, 1.0)
-	if is_equal_approx(ratio, _last_eye_ratio):
-		return
-	_last_eye_ratio = ratio
-	var half := tan(deg_to_rad(desktop_rig.camera.fov * 0.5))
-	var size := wrist.size_m * wrist.scale.x * 0.5
-	wrist.position = Vector3(half * ratio - size.x - 0.03, -half + size.y + 0.03, -1.0)
+		desktop_rig.dock(wrist)
 
 
 func _set_refresh_rate() -> void:
@@ -447,8 +428,11 @@ func _on_tree(finished: bool, live: bool) -> void:
 			city.select(selected, true)
 		projector.renew(selected)
 		info_view.renew(selected)
-	else:
+		overboard.renew(_selected_path)
+	elif not info_view.in_trash:
 		projector.stop()
+		info_view.stop_asking()
+		overboard.drop()
 		info.set_open(false)
 	if dive.active:
 		_ask_wrecks()
@@ -573,6 +557,7 @@ func _on_selected(hit: Dictionary) -> void:
 
 
 func _select(id: int) -> void:
+	overboard.drop()
 	_selected_path = haven.path_of(id)
 	info_view.far_from_home = dive.active
 	if dive.active:
@@ -637,12 +622,48 @@ func _place_info(anchor: Vector3) -> void:
 
 
 func _close_info() -> void:
+	info_view.stop_asking()
+	info_view.in_trash = false
+	overboard.drop()
 	viewer.set_open(false)
 	_selected_path = PackedByteArray()
 	projector.stop()
 	city.select(-1)
 	deep.select(-1)
 	info.set_open(false)
+
+
+## Something is in the sea, so ask. Only when the card is still about that file.
+func _on_overboard(at: Vector3) -> void:
+	if info.visible and overboard.path == _selected_path:
+		_place_info(at)
+		info_view.ask_trash()
+	else:
+		overboard.come_back(overboard.path)
+
+
+func _on_trashed(path: PackedByteArray, problem: String) -> void:
+	if problem != "":
+		overboard.come_back(path)
+		return
+	overboard.let_sink(path, path == _selected_path)
+	city.lose(haven.find(path))
+	if path == _selected_path:
+		_selected_path = PackedByteArray()
+		projector.stop()
+		deep.select(-1)
+
+
+## The card shows it again as soon as the new tree is here.
+func _on_returned(path: PackedByteArray, problem: String) -> void:
+	if problem != "" or not info_view.in_trash:
+		return
+	_selected_path = path
+	var id: int = haven.find(path)
+	if id >= 0:
+		# so fast that the tree never saw that it was gone
+		city.lose(-1)
+		_select(id)
 
 
 func _toggle_wall() -> void:
@@ -731,6 +752,7 @@ func _on_dive(under: bool) -> void:
 func _make_room() -> void:
 	var away := inside.active or dive.active
 	gallery.visible = not away
+	overboard.allowed = not away
 	if away and wall_view.open:
 		_wall_waits = true
 		_toggle_wall()

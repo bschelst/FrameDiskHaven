@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -20,7 +20,8 @@ use framediskhaven_core::model::{flag, Kind, ROOT};
 use framediskhaven_core::preview::{Page, Preview};
 use framediskhaven_core::scan::Options;
 use framediskhaven_core::text::{date, display_name, human_size};
-use framediskhaven_core::watch::FolderWatcher;
+use framediskhaven_core::trash::{Ticket, Trashed};
+use framediskhaven_core::watch::{Changes, FolderWatcher};
 use framediskhaven_core::{FileClass, NodeId, Tree};
 use framediskhaven_layout::{pick, ring, street, touch, towers, LayoutParams, Tower};
 use godot::classes::image::Format;
@@ -57,6 +58,12 @@ struct FrameDiskHaven {
     params: LayoutParams,
     film: Option<Film>,
     film_problem: String,
+    /// The one file that the question is about now. Never more than one.
+    trash_asked: Option<PathBuf>,
+    trash_ticket: Option<Ticket>,
+    last_trashed: Option<Trashed>,
+    /// Folders that we changed ourselves, also when nobody watches them.
+    own_changes: Changes,
 }
 
 fn to_id(id: i64) -> NodeId {
@@ -78,6 +85,10 @@ fn signed(value: u64) -> i64 {
 
 fn to_path(raw: &PackedByteArray) -> PathBuf {
     PathBuf::from(std::ffi::OsStr::from_bytes(raw.as_slice()))
+}
+
+fn to_raw(path: &Path) -> PackedByteArray {
+    PackedByteArray::from(path.as_os_str().as_bytes())
 }
 
 /// Empty when it went well.
@@ -104,6 +115,10 @@ impl INode for FrameDiskHaven {
             params: LayoutParams::default(),
             film: None,
             film_problem: String::new(),
+            trash_asked: None,
+            trash_ticket: None,
+            last_trashed: None,
+            own_changes: Changes::default(),
         }
     }
 }
@@ -152,6 +167,14 @@ impl FrameDiskHaven {
     /// How big the disk is and what is free on it. Zero when nobody knows.
     #[signal]
     fn space_ready(total: i64, free: i64);
+    /// The answer on ask_trash(). Without a problem the file may go after a yes.
+    #[signal]
+    fn trash_ready(path: PackedByteArray, careful: bool, problem: GString);
+    /// The file is in the trash now, or there is a problem and it is still where it was.
+    #[signal]
+    fn trashed(path: PackedByteArray, problem: GString);
+    #[signal]
+    fn returned(path: PackedByteArray, problem: GString);
 
     #[func]
     fn start_scan(
@@ -199,7 +222,12 @@ impl FrameDiskHaven {
         // the thread can live a moment longer than its answer, and changes that we take out now would be lost
         let busy = self.refreshing || self.jobs.is_refreshing() || self.jobs.is_scanning();
         let hold = busy || Instant::now() < self.next_refresh;
-        let changed = self.watcher.as_mut().and_then(|w| w.poll(hold));
+        let mut changed = self.watcher.as_mut().and_then(|w| w.poll(hold));
+        // for what we did ourselves nobody has to wait
+        if !busy && !self.own_changes.folders.is_empty() && self.tree.is_some() {
+            let own = std::mem::take(&mut self.own_changes);
+            changed.get_or_insert_with(Changes::default).folders.extend(own.folders);
+        }
         if let (Some(changes), Some(tree)) = (changed, self.tree.clone()) {
             self.refreshing = self.jobs.refresh(tree, self.generation, changes, self.options);
             // a log or a download changes all the time: look less and less often
@@ -244,8 +272,25 @@ impl FrameDiskHaven {
                 self.signals().space_ready().emit(total, free);
             }
             Reply::LaunchFailed { path, problem } => {
-                let raw = PackedByteArray::from(path.as_os_str().as_bytes());
-                self.signals().launch_failed().emit(&raw, &GString::from(&problem));
+                self.signals().launch_failed().emit(&to_raw(&path), &GString::from(&problem));
+            }
+            Reply::TrashLook { path, result } => self.hand_out_trash_look(path, result),
+            Reply::Trash { path, result } => {
+                let problem = self.keep_trashed(result);
+                self.signals().trashed().emit(&to_raw(&path), &problem);
+            }
+            Reply::PutBack { trashed, result } => {
+                let problem = match result {
+                    Ok(()) => {
+                        self.own_changes.folders.extend(trashed.path.parent().map(PathBuf::from));
+                        GString::new()
+                    }
+                    Err(problem) => {
+                        self.last_trashed.get_or_insert_with(|| trashed.clone());
+                        GString::from(&problem)
+                    }
+                };
+                self.signals().returned().emit(&to_raw(&trashed.path), &problem);
             }
             // made for an older tree, the ids mean something else now
             Reply::Rank { .. }
@@ -253,6 +298,36 @@ impl FrameDiskHaven {
             | Reply::Search { .. }
             | Reply::Preview { .. }
             | Reply::Details { .. } => {}
+        }
+    }
+
+    fn hand_out_trash_look(&mut self, path: PathBuf, result: Result<Ticket, String>) {
+        // an answer for a question that is gone by now
+        if self.trash_asked.as_ref() != Some(&path) {
+            return;
+        }
+        let (careful, problem) = match result {
+            Ok(ticket) => {
+                let careful = ticket.careful;
+                self.trash_ticket = Some(ticket);
+                (careful, GString::new())
+            }
+            Err(problem) => {
+                self.trash_asked = None;
+                (false, GString::from(&problem))
+            }
+        };
+        self.signals().trash_ready().emit(&to_raw(&path), careful, &problem);
+    }
+
+    fn keep_trashed(&mut self, result: Result<Trashed, String>) -> GString {
+        match result {
+            Ok(trashed) => {
+                self.own_changes.folders.extend(trashed.path.parent().map(PathBuf::from));
+                self.last_trashed = Some(trashed);
+                GString::new()
+            }
+            Err(problem) => GString::from(&problem),
         }
     }
 
@@ -633,6 +708,41 @@ impl FrameDiskHaven {
     fn run_file(&self, path: PackedByteArray) -> GString {
         let path = to_path(&path);
         problem_of(launch::run(&path, self.jobs.on_launch_failed(path.clone())))
+    }
+
+    /// The user gets the question for this file. Forgets the question before it.
+    #[func]
+    fn ask_trash(&mut self, path: PackedByteArray) {
+        let path = to_path(&path);
+        self.trash_ticket = None;
+        self.trash_asked = Some(path.clone());
+        self.jobs.ask(Request::TrashLook { path });
+    }
+
+    /// The user said no.
+    #[func]
+    fn forget_trash(&mut self) {
+        self.trash_ticket = None;
+        self.trash_asked = None;
+    }
+
+    /// The user said yes. Only works for the one file that was asked about, and only once.
+    #[func]
+    fn trash_file(&mut self, path: PackedByteArray) -> bool {
+        let path = to_path(&path);
+        let asked = self.trash_asked.take();
+        let Some(ticket) = self.trash_ticket.take().filter(|_| asked.as_ref() == Some(&path)) else { return false };
+        self.jobs.ask(Request::Trash { path, ticket });
+        true
+    }
+
+    /// Gets back the last file that went to the trash, when it is this one.
+    #[func]
+    fn put_back(&mut self, path: PackedByteArray) -> bool {
+        let path = to_path(&path);
+        let Some(trashed) = self.last_trashed.take_if(|t| t.path == path) else { return false };
+        self.jobs.ask(Request::PutBack { trashed });
+        true
     }
 
     #[func]

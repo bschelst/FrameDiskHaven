@@ -16,7 +16,7 @@ This is a small app I created just to remind me of the 3D file system browser in
 
 ![Folders as discs with files as towers, above a sea at night](docs/photos/overview.jpg)
 
-It never changes, moves or deletes your files, and it makes no network connections.
+Looking around never changes a file. Only you can move one to the trash, one at a time, and the app always asks first. It makes no network connections.
 
 ## What it shows
 
@@ -72,6 +72,18 @@ Kelp, sea grass and anemones move there with the current, between coral, cannons
 
 You can also point at a block from far away and pull the right trigger.
 
+### Clean up by hand
+
+1. Open a block and take what floats above it, with the grip or the trigger.
+2. Throw it in the sea. It floats there and the card asks if this file may go to the trash.
+3. Yes: it sinks and the file is in the trash. No: it flies back into its block.
+
+It is always one file, and every file needs its own yes. Folders cannot go. Changed your mind while it is in your hand? Put it back slowly above the block, or drop it at your feet.
+
+After a yes the card stays open with "Put it back". Later you find the file in the trash of your file manager, like Dolphin. The app never empties the trash, so the space on your disk only comes free when you do that yourself. A disk without a trash that you may use gives a message, and the file stays where it is.
+
+With a mouse, or for a block that is too far away, the card has the button "Move to trash". It asks the same question.
+
 ## Controls
 
 In the headset:
@@ -79,6 +91,7 @@ In the headset:
 - Right trigger: choose, enter a folder, press a button
 - Finger on a block and push: open it. Grip or trigger works too
 - Point at the card with the details and hold the right grip: move it. It stays there until you reset the view
+- What floats above an open block: hold grip or trigger to take it, let go while you throw
 - One grip in the air: pull the world. Both grips: scale and turn it
 - Left stick: move. Right stick: turn in steps, up and down, or scroll a panel you point at
 - A: parent folder. B, menu or view: big wall on or off. Down on the left D-pad: reset the view

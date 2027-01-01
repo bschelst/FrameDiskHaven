@@ -16,8 +16,9 @@ use framediskhaven_core::rank::{self, ClassTotal};
 use framediskhaven_core::scan::{lower_priority, scan, Event, Options, Progress};
 use framediskhaven_core::search::search;
 use framediskhaven_core::space::{space, Space};
+use framediskhaven_core::trash::{Ticket, Trash, Trashed};
 use framediskhaven_core::watch::Changes;
-use framediskhaven_core::{index, patch, FileClass, NodeId, Tree};
+use framediskhaven_core::{index, patch, CoreError, FileClass, NodeId, Tree};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ranking {
@@ -36,13 +37,53 @@ impl Ranking {
 }
 
 pub enum Request {
-    Rank { tree: Arc<Tree>, generation: u64, kind: Ranking, scope: NodeId, limit: usize },
-    Classes { tree: Arc<Tree>, generation: u64, scope: NodeId },
-    Search { tree: Arc<Tree>, generation: u64, scope: NodeId, query: String, cancel: Arc<AtomicBool> },
-    Preview { id: NodeId, generation: u64, path: PathBuf },
-    Details { id: NodeId, generation: u64, path: PathBuf },
-    View { path: PathBuf, start: u64 },
-    Space { path: PathBuf },
+    Rank {
+        tree: Arc<Tree>,
+        generation: u64,
+        kind: Ranking,
+        scope: NodeId,
+        limit: usize,
+    },
+    Classes {
+        tree: Arc<Tree>,
+        generation: u64,
+        scope: NodeId,
+    },
+    Search {
+        tree: Arc<Tree>,
+        generation: u64,
+        scope: NodeId,
+        query: String,
+        cancel: Arc<AtomicBool>,
+    },
+    Preview {
+        id: NodeId,
+        generation: u64,
+        path: PathBuf,
+    },
+    Details {
+        id: NodeId,
+        generation: u64,
+        path: PathBuf,
+    },
+    View {
+        path: PathBuf,
+        start: u64,
+    },
+    Space {
+        path: PathBuf,
+    },
+    /// May this file go to the trash? Changes nothing.
+    TrashLook {
+        path: PathBuf,
+    },
+    Trash {
+        path: PathBuf,
+        ticket: Ticket,
+    },
+    PutBack {
+        trashed: Trashed,
+    },
 }
 
 pub enum Reply {
@@ -83,6 +124,18 @@ pub enum Reply {
     LaunchFailed {
         path: PathBuf,
         problem: String,
+    },
+    TrashLook {
+        path: PathBuf,
+        result: Result<Ticket, String>,
+    },
+    Trash {
+        path: PathBuf,
+        result: Result<Trashed, String>,
+    },
+    PutBack {
+        trashed: Trashed,
+        result: Result<(), String>,
     },
     Refreshed {
         generation: u64,
@@ -139,11 +192,8 @@ impl Jobs {
     }
 
     pub fn ask(&self, request: Request) {
-        let reads_file = matches!(
-            request,
-            Request::Preview { .. } | Request::Details { .. } | Request::View { .. } | Request::Space { .. }
-        );
-        if let Some(tx) = if reads_file { &self.file_requests } else { &self.requests } {
+        let reads_tree = matches!(request, Request::Rank { .. } | Request::Classes { .. } | Request::Search { .. });
+        if let Some(tx) = if reads_tree { &self.requests } else { &self.file_requests } {
             let _ = tx.send(request);
         }
     }
@@ -307,5 +357,19 @@ fn answer(request: Request) -> Option<Reply> {
         }
         Request::Space { path } => Reply::Space(space(&path).ok()),
         Request::View { path, start } => Reply::View(view(&path, start).map_err(|e| e.to_string())),
+        Request::TrashLook { path } => {
+            let result = with_trash(|trash| trash.look(&path));
+            Reply::TrashLook { path, result }
+        }
+        Request::Trash { path, ticket } => Reply::Trash { path, result: with_trash(|trash| trash.take(ticket)) },
+        Request::PutBack { trashed } => {
+            let result = with_trash(|trash| trash.put_back(&trashed));
+            Reply::PutBack { trashed, result }
+        }
     })
+}
+
+fn with_trash<T>(work: impl FnOnce(&Trash) -> Result<T, CoreError>) -> Result<T, String> {
+    let trash = Trash::of_user().ok_or("not moved: nobody knows where your home folder is")?;
+    work(&trash).map_err(|e| e.to_string())
 }

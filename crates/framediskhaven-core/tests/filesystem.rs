@@ -213,13 +213,15 @@ fn refresh_with_links_and_replaced_folders() {
 }
 
 #[test]
-fn only_the_index_writes_and_only_launch_starts() {
+fn only_index_and_trash_write_and_only_launch_starts() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
     let sources = ["core", "layout", "cli", "godot"].map(|c| crates.join(format!("framediskhaven-{c}/src")));
     let banned = [
         "fs::write",
         "remove_",
         "rename(",
+        "renameat",
+        "DirBuilder",
         "create_dir",
         "File::create",
         "set_permissions",
@@ -240,6 +242,9 @@ fn only_the_index_writes_and_only_launch_starts() {
             let allowed = match word {
                 "Command::" => file.ends_with("launch.rs"),
                 "TcpStream" | "UdpSocket" | "UnixStream" => false,
+                "remove_" | "rename(" | "renameat" | "DirBuilder" | "OpenOptions::new().write" => {
+                    file.ends_with("index.rs") || file.ends_with("trash.rs")
+                }
                 _ => file.ends_with("index.rs"),
             };
             if allowed {
@@ -247,5 +252,17 @@ fn only_the_index_writes_and_only_launch_starts() {
             }
             assert!(!code.contains(word), "{} uses {word}", file.display());
         }
+    }
+}
+
+/// The trash moves files. The only thing it may remove is the note that it made itself.
+#[test]
+fn the_trash_never_deletes_a_file() {
+    let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/trash.rs")).unwrap();
+    let code = text.split("#[cfg(test)]").next().unwrap();
+    let removed: Vec<&str> = code.split("remove_").skip(1).map(|rest| rest.split(')').next().unwrap()).collect();
+    assert!(!removed.is_empty());
+    for what in removed {
+        assert!(["file(&info", "file(&trashed.info"].contains(&what), "removes {what}");
     }
 }
